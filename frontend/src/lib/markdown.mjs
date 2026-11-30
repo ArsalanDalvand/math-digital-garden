@@ -18,8 +18,14 @@ import rehypeParse from 'rehype-parse';
 import { getVaultAssets } from './vault-assets.mjs';
 import { UMKO_RELATIONS } from './umko.mjs';
 import { sanitizeRawHtml } from './html-sanitize.mjs';
+import {
+  extractNotebookMeta,
+  isJupyterNotebook,
+  parseJupyterNotebook,
+  renderJupyterNotebook,
+} from './jupyter.mjs';
 
-export const RENDERER_VERSION = 'v4-table-wikilink-cache';
+export const RENDERER_VERSION = 'v5-ipynb-support';
 
 /**
  * @typedef {{
@@ -178,9 +184,9 @@ function extractNotePaths(note) {
   if (!note.relative_path) return [];
   const base = note.relative_path.split('/').pop() ?? '';
   return [
-    note.relative_path.replace(/\.md$/, ''),
-    note.relative_path.replace(/^[^/]+\//, '').replace(/\.md$/, ''),
-    base.replace(/\.md$/, ''),
+    note.relative_path.replace(/\.(md|ipynb)$/, ''),
+    note.relative_path.replace(/^[^/]+\//, '').replace(/\.(md|ipynb)$/, ''),
+    base.replace(/\.(md|ipynb)$/, ''),
   ].filter(Boolean);
 }
 
@@ -216,6 +222,18 @@ function isMediaEmbed(cleanTarget) {
 
 /** @param {string} raw */
 function extractRawWikiLinks(raw) {
+  if (isJupyterNotebook(raw)) {
+    const nb = parseJupyterNotebook(raw);
+    if (!nb) return [];
+    /** @type {Array<{ cleanTarget: string; anchor: string; isEmbed: boolean }>} */
+    const allLinks = [];
+    for (const cell of nb.cells) {
+      if (cell.cell_type === 'markdown' && cell.source) {
+        allLinks.push(...extractRawWikiLinks(cell.source));
+      }
+    }
+    return allLinks;
+  }
   const body = stripObsidianComments(parseFrontmatter(raw).content);
   const parts = body.split(
     /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|\$\$[\s\S]*?\$\$|(?<!\\)\$[^\n$]+?(?<!\\)\$)/g
@@ -235,7 +253,7 @@ function extractRawWikiLinks(raw) {
       const targetPart = hashIdx >= 0 ? beforePipe.slice(0, hashIdx) : beforePipe;
       const rawAnchor = hashIdx >= 0 ? beforePipe.slice(hashIdx + 1) : '';
       const anchor = rawAnchor ? rawAnchor.replace(/[\s\\]+$/, '').trim() : '';
-      const cleanTarget = targetPart.replace(/[\s\\\/]+$/, '').trim().replace(/\.md$/, '');
+      const cleanTarget = targetPart.replace(/[\s\\\/]+$/, '').trim().replace(/\.(md|ipynb)$/, '');
       if (!cleanTarget) continue;
       if (isEmbed && isMediaEmbed(cleanTarget)) continue;
       links.push({ cleanTarget, anchor, isEmbed });
@@ -246,7 +264,12 @@ function extractRawWikiLinks(raw) {
 
 /** @param {Note} note @returns {IndexedNote} */
 function parseIndexedMeta(note) {
-  const { frontmatter } = parseFrontmatter(note.current_content);
+  const isNb = isJupyterNotebook(note.current_content);
+  const nbMeta = isNb ? extractNotebookMeta(note.current_content) : null;
+  const frontmatter = isNb
+    ? nbMeta?.frontmatter ?? {}
+    : parseFrontmatter(note.current_content).frontmatter;
+  const parsedTags = isNb ? nbMeta?.tags ?? [] : strings(frontmatter.tags);
   /** @type {Record<string, string[]>} */
   const relations = {};
   for (const [k, v] of Object.entries(frontmatter)) {
@@ -278,7 +301,7 @@ function parseIndexedMeta(note) {
     created: typeof frontmatter.created === 'string' ? frontmatter.created : '',
     updated: typeof frontmatter.updated === 'string' ? frontmatter.updated : '',
     superseded_by: typeof frontmatter.superseded_by === 'string' ? frontmatter.superseded_by.replace(/^\[\[(.*)\]\]$/, '$1').trim() : '',
-    tags: strings(frontmatter.tags),
+    tags: parsedTags,
     aliases: strings(frontmatter.aliases),
     order: Number(frontmatter.sidebar?.order) || 0,
     relations,
@@ -296,7 +319,7 @@ function parseIndexedMeta(note) {
  * @param {boolean} [math]
  * @param {Map<string,string[]>} [blocks]
  * @param {Map<string, Note> | Note[]} [metadata]
- * @param {{ linkResolver?: ((target: string) => string | null) | null }} [options]
+ * @param {{ linkResolver?: ((target: string) => string | null) | null; allowNotebook?: boolean }} [options]
  */
 async function render(
   raw,
@@ -307,6 +330,15 @@ async function render(
   metadata = [],
   options = {}
 ) {
+  if (options?.allowNotebook !== false && isJupyterNotebook(raw)) {
+    const renderedNotebook = await renderJupyterNotebook(raw, (cellMd) =>
+      render(cellMd, names, headings, math, blocks, metadata, {
+        ...options,
+        allowNotebook: false,
+      })
+    );
+    if (renderedNotebook) return renderedNotebook;
+  }
   const vaultAssets = getVaultAssets();
   if (parseFrontmatter(raw).frontmatter['excalidraw-plugin'] || raw.trimStart().startsWith('{')) {
     try {

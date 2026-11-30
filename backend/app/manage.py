@@ -40,10 +40,12 @@ def scan_vault(root: Path, prefix: str, book: str) -> list[dict[str, str]]:
     root = root.resolve()
     notes = []
     for path in visible_files(root):
-        if path.suffix.lower() not in {".md", ".excalidraw", ".canvas"}:
+        suffix = path.suffix.lower()
+        if suffix not in {".md", ".excalidraw", ".canvas", ".ipynb"}:
             continue
         data = path.read_bytes()
-        if len(data) > 2_000_000:
+        max_bytes = 10_000_000 if suffix == ".ipynb" else 2_000_000
+        if len(data) > max_bytes:
             raise ValueError("Markdown file exceeds the supported size")
         raw = data.decode("utf-8")
         relative = path.relative_to(root).as_posix()

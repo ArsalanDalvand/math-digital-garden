@@ -27,7 +27,7 @@ export function buildNoteLinkResolver(notes, baseUrl, currentNotePath = '') {
       .trim()
       .replace(/\\/g, '/')
       .replace(/^\.?\//, '') // strip leading ./ or /
-      .replace(/\.(md|markdown)$/i, '') // strip .md
+      .replace(/\.(md|markdown|ipynb)$/i, '') // strip .md / .ipynb
       .normalize('NFC')
       .toLowerCase();
   };

@@ -207,5 +207,65 @@ const siteDir = import.meta.env.PUBLIC_SITE_DIR || process.env.PUBLIC_SITE_DIR |
  if(mathHost){
   const mathObserver=new MutationObserver(()=>decorateDisplayMath());
   mathObserver.observe(mathHost,{childList:true,subtree:true});
+
+  mathHost.addEventListener('click',async(event)=>{
+   const target=event.target as HTMLElement | null;
+   const copyBtn=target?.closest<HTMLButtonElement>('[data-copy-code]');
+   if(copyBtn){
+    const code=copyBtn.dataset.copyCode ?? '';
+    try{
+     await navigator.clipboard.writeText(code);
+     copyBtn.classList.add('is-copied');
+     showToast('کد در حافظه کپی شد.',{variant:'success',durationMs:2200});
+     setTimeout(()=>copyBtn.classList.remove('is-copied'),1200);
+    }catch{
+     showToast('کپی کد ممکن نشد.',{variant:'error',durationMs:2600});
+    }
+    return;
+   }
+
+   const dlBtn=target?.closest<HTMLButtonElement>('[data-ipynb-download]');
+   if(!dlBtn||dlBtn.disabled)return;
+   dlBtn.disabled=true;
+   try{
+    const {pathname,search}=window.location;
+    let apiUrl='';
+    if(pathname.startsWith('/notes/')){
+     const slug=pathname.slice('/notes/'.length).replace(/\/$/,'');
+     apiUrl=`/api/notes/${slug}`;
+    }else if(pathname.startsWith('/library/')){
+     const id=pathname.slice('/library/'.length).replace(/\/$/,'');
+     apiUrl=`/api/library/items/${id}`;
+    }else if(pathname.startsWith('/published/')){
+     const id=pathname.slice('/published/'.length).replace(/\/$/,'');
+     apiUrl=`/api/library/public/${id}${search}`;
+    }else if(pathname.startsWith('/shared/')){
+     const token=pathname.slice('/shared/'.length).replace(/\/$/,'');
+     apiUrl=`/api/library/shared/${token}${search}`;
+    }
+    if(!apiUrl)throw new Error('Unsupported route');
+    const res=await fetch(apiUrl,{credentials:'same-origin'});
+    if(!res.ok)throw new Error(`HTTP ${res.status}`);
+    const data=await res.json();
+    const raw=data.current_content ?? data.content ?? '';
+    if(!raw)throw new Error('Empty notebook');
+    const rawTitle=String(data.active_note_title||data.title||document.title||'notebook').replace(/[\\/:*?"<>|]/g,'-').trim();
+    const filename=rawTitle.endsWith('.ipynb')?rawTitle:`${rawTitle}.ipynb`;
+    const blob=new Blob([raw],{type:'application/x-ipynb+json'});
+    const objectUrl=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=objectUrl;
+    a.download=filename;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
+    showToast('فایل نوت‌بوک دانلود شد.',{variant:'success',durationMs:2200});
+   }catch{
+    showToast('دانلود فایل نوت‌بوک ممکن نشد.',{variant:'error',durationMs:2600});
+   }finally{
+    dlBtn.disabled=false;
+   }
+  });
  }
 </script></body></html>

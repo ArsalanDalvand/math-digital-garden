@@ -16,6 +16,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from backend.app.database import get_session
+from backend.app.jupyter import extract_ipynb_plain_text, is_ipynb_content
 from backend.app.knowledge_schema import UMKO_KINDS, UMKO_LEVELS, infer_kind
 from backend.app.models import CanonicalNote, NoteEdge
 
@@ -206,7 +207,9 @@ def build_books_catalogue(rows: list[Any]) -> dict[str, Any]:
 
 def extract_search_snippet(content: str, query: str, radius: int = 85) -> str:
     """Return compact human-readable snippet centered on query match outside YAML."""
-    stripped = _FRONTMATTER_STRIP_RE.sub("", content or "")
+    raw = content or ""
+    source = extract_ipynb_plain_text(raw) if is_ipynb_content(raw) else raw
+    stripped = _FRONTMATTER_STRIP_RE.sub("", source)
     plain = _WHITESPACE_RE.sub(" ", stripped).strip()
     if not plain:
         return ""

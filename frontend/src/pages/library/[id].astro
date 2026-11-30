@@ -3,6 +3,7 @@ import Reader from '../../layouts/Reader.astro';
 import WorkspaceNote from '../../components/WorkspaceNote.astro';
 import LibraryActions from '../../components/LibraryActions.astro';
 import {renderMarkdown} from '../../lib/markdown.mjs';
+import {isJupyterNotebook} from '../../lib/jupyter.mjs';
 import {buildNoteLinkResolver} from '../../lib/library-links.mjs';
 import NoteProperties from '../../components/NoteProperties.astro';
 import { escapeHtml } from '../../lib/canvas-sanitize.mjs';
@@ -46,7 +47,8 @@ const linkResolver = item?.notes && item.notes.length
   ? buildNoteLinkResolver(item.notes, '/library/', item.path || '')
   : null;
 
-const isCanvas = item?.kind === 'note' && item?.content && (
+const isIpynb = Boolean(item?.kind === 'note' && item?.content && isJupyterNotebook(item.content));
+const isCanvas = !isIpynb && item?.kind === 'note' && item?.content && (
   item.path?.endsWith('.canvas') ||
   item.title?.endsWith('.canvas') ||
   (item.content.trim().startsWith('{') && item.content.includes('"nodes"'))

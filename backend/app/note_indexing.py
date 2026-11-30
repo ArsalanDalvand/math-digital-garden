@@ -10,6 +10,7 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.jupyter import extract_ipynb_index_data, is_ipynb_content
 from backend.app.knowledge_schema import (
     extract_frontmatter,
     extract_note_edges,
@@ -119,7 +120,21 @@ async def sync_note_index(
     slug_to_id: dict[str, UUID],
 ) -> int:
     """Update a note's JSONB frontmatter, tsvector, and outgoing note_edges rows."""
-    fm, body = extract_frontmatter(note.current_content)
+    if is_ipynb_content(note.current_content):
+        fm, body, ipynb_links = extract_ipynb_index_data(note.current_content)
+        edge_triples = extract_note_edges("", fm, resolve_slug=resolve_slug, current_slug=note.slug)
+        for target in ipynb_links:
+            resolved = resolve_slug(target)
+            if resolved and resolved != note.slug:
+                edge_triples.append((resolved, "wikilink", "wikilink"))
+    else:
+        fm, body = extract_frontmatter(note.current_content)
+        edge_triples = extract_note_edges(
+            note.current_content,
+            fm,
+            resolve_slug=resolve_slug,
+            current_slug=note.slug,
+        )
     note.frontmatter = fm
     search_text = build_search_text(note.title, note.book_slug, note.chapter_slug, fm, body)
 
@@ -139,13 +154,6 @@ async def sync_note_index(
     )
 
     await db.execute(delete(NoteEdge).where(NoteEdge.source_note_id == note.id))
-
-    edge_triples = extract_note_edges(
-        note.current_content,
-        fm,
-        resolve_slug=resolve_slug,
-        current_slug=note.slug,
-    )
     rows_to_insert: list[dict[str, Any]] = []
     seen_edges: set[tuple[UUID, str, str]] = set()
     for target_slug, rel_type, edge_source in edge_triples:

@@ -24,6 +24,8 @@ Object.assign(manifest, {
     ['src/pages/api/note-preview/[slug].ts', () => import(new URL('pages/api/note-preview/_slug_.astro.mjs', server))],
     ['src/pages/api/library-tree.ts', () => import(new URL('pages/api/library-tree.astro.mjs', server))],
     ['src/pages/search.astro', () => import(new URL('pages/search.astro.mjs', server))],
+    ['src/pages/published/[id].astro', () => import(new URL('pages/published/_id_.astro.mjs', server))],
+    ['src/pages/library/[id].astro', () => import(new URL('pages/library/_id_.astro.mjs', server))],
   ]),
   serverIslandMap: new Map(),
   renderers,
@@ -258,4 +260,33 @@ test('Built Astro route renders native compressed Obsidian drawings without a PN
  const response=await app.render(new Request('http://test/notes/native'));
  assert.equal(response.status,200);
  const html=await response.text();assert.match(html,/data-excalidraw=/);assert.doesNotMatch(html,/compressed-json/);
+});
+
+test('Built Astro SSR routes render Jupyter Notebooks (.ipynb) with KaTeX, code cells, and safe outputs',async()=>{
+ const nb=JSON.stringify({
+  nbformat:4,
+  nbformat_minor:5,
+  metadata:{kernelspec:{display_name:'Python 3',language:'python',name:'python3'}},
+  cells:[
+   {cell_type:'markdown',metadata:{},source:['## حلقهٔ `for` در پایتون\n','مقدار $n^2$ را حساب می‌کنیم.']},
+   {cell_type:'code',execution_count:1,metadata:{},source:'for i in range(3):\n    print(i)',outputs:[{output_type:'stream',name:'stdout',text:'0\n1\n2\n'}]}
+  ]
+ });
+ const note={slug:'bp-nb',title:'حلقه for',book_slug:'python-bp',chapter_slug:'01-basics',relative_path:'python-bp/01-basics/loops.ipynb',current_content:nb};
+ globalThis.fetch=async url=>Response.json(String(url).includes('?') ? [note] : note);
+ const res=await app.render(new Request('http://test/notes/bp-nb'));
+ assert.equal(res.status,200);
+ const html=await res.text();
+ assert.match(html,/class="nb-notebook"/);
+ assert.match(html,/class="katex"/);
+ assert.match(html,/In \[1\]:/);
+ assert.match(html,/data-ipynb-download/);
+ assert.match(html,/حلقهٔ/);
+
+ globalThis.fetch=async()=>Response.json({id:'00000000-0000-4000-8000-000000000099',kind:'note',title:'حلقه for',content:nb,visibility:'public',verified:true,notes:[],tree:[]});
+ const pubRes=await app.render(new Request('http://test/published/00000000-0000-4000-8000-000000000099'));
+ assert.equal(pubRes.status,200);
+ const pubHtml=await pubRes.text();
+ assert.match(pubHtml,/class="nb-notebook"/);
+ assert.match(pubHtml,/data-copy-code/);
 });
