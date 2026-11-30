@@ -376,7 +376,7 @@ export async function renderJupyterNotebook(raw, renderCellMarkdown) {
       `<span class="nb-kernel-badge" dir="ltr">${langLabel}</span>` +
       `<span class="nb-cell-count">${cellCountLabel}</span>` +
       `</div>` +
-      `<button type="button" class="nb-download-btn" data-ipynb-download>${DOWNLOAD_ICON_SVG}<span>دانلود فایل .ipynb</span></button>` +
+      `<button type="button" class="nb-download-btn" data-ipynb-download>${DOWNLOAD_ICON_SVG}<span>دانلود فایل <bdi dir="ltr">.ipynb</bdi></span></button>` +
       `</div>`,
   );
 

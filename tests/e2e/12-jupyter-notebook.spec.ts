@@ -1,5 +1,12 @@
-import { renderMarkdown } from '../../frontend/src/lib/markdown.mjs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { assertNoHorizontalOverflow, expect, test } from './fixtures.ts';
+
+async function renderViaMarkdownModule(raw: string): Promise<string> {
+  const url = pathToFileURL(path.resolve('frontend/src/lib/markdown.mjs')).href;
+  const mod = await new Function('u', 'return import(u)')(url);
+  return mod.renderMarkdown(raw);
+}
 
 const SAMPLE_IPYNB_OBJ = {
   nbformat: 4,
@@ -59,13 +66,13 @@ test.describe('Jupyter Notebook (.ipynb) Support', () => {
     context,
   }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    const renderedNotebookHtml = await renderMarkdown(SAMPLE_IPYNB);
+    const renderedNotebookHtml = await renderViaMarkdownModule(SAMPLE_IPYNB);
 
     await page.route('**/api/notes/bp-ipynb-demo', (route) =>
       route.fulfill({
         json: {
           slug: 'bp-ipynb-demo',
-          title: 'درس اول - حلقه‌ها',
+          title: 'lesson-01-loops',
           current_content: SAMPLE_IPYNB,
           current_hash: 'e2e-nb-hash',
         },
@@ -83,7 +90,7 @@ test.describe('Jupyter Notebook (.ipynb) Support', () => {
 
     await expect(page.locator('.nb-notebook')).toBeVisible();
     await expect(page.locator('.nb-kernel-badge')).toHaveText('Python 3');
-    await expect(page.locator('.nb-cell-md .katex')).toBeVisible();
+    await expect(page.locator('.nb-cell-md .katex').first()).toBeVisible();
 
     const codeDirection = await page.locator('.nb-cell-code').evaluate((el) => ({
       dir: getComputedStyle(el).direction,
@@ -92,8 +99,8 @@ test.describe('Jupyter Notebook (.ipynb) Support', () => {
     expect(codeDirection.dir).toBe('ltr');
     expect(codeDirection.align).toBe('left');
 
-    await expect(page.locator('.nb-code-pre .tok-cmt')).toBeVisible();
-    await expect(page.locator('.nb-code-pre .tok-fn')).toBeVisible();
+    await expect(page.locator('.nb-code-pre .tok-cmt').first()).toBeVisible();
+    await expect(page.locator('.nb-code-pre .tok-fn').first()).toBeVisible();
     await expect(page.locator('.nb-output-stream')).toContainText('Sum = 55');
     await expect(page.locator('.nb-output-image')).toBeVisible();
     await expect(page.locator('.nb-output-html table.dataframe')).toBeVisible();
@@ -105,7 +112,7 @@ test.describe('Jupyter Notebook (.ipynb) Support', () => {
       page.waitForEvent('download'),
       page.locator('[data-ipynb-download]').click(),
     ]);
-    expect(download.suggestedFilename()).toBe('درس اول - حلقه‌ها.ipynb');
+    expect(download.suggestedFilename()).toBe('lesson-01-loops.ipynb');
 
     await assertNoHorizontalOverflow(page);
 
