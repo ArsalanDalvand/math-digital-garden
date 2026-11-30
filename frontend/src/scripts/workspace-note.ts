@@ -666,6 +666,7 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-workspace-note]
   ]);
 
   document.querySelector('[data-edit]')!.addEventListener('click', async () => {
+    if (document.querySelector('[data-workspace-note]')?.hasAttribute('data-readonly')) return;
     const epoch = identityEpoch;
     userInteracted = true;
     const editButton = document.querySelector<HTMLButtonElement>('[data-edit]')!;

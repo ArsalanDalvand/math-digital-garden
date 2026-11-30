@@ -224,6 +224,11 @@ const siteDir = import.meta.env.PUBLIC_SITE_DIR || process.env.PUBLIC_SITE_DIR |
     return;
    }
 
+   const batchBtn=target?.closest<HTMLButtonElement>('[data-nb-run-all],[data-nb-run-above]');
+   if(batchBtn){
+    if(!batchBtn.disabled)void import('../scripts/notebook-runner').then(m=>m.runNotebookCells(batchBtn,batchBtn.hasAttribute('data-nb-run-all')?'all':'above'));
+    return;
+   }
    const runBtn=target?.closest<HTMLButtonElement>('[data-nb-run]');
    if(runBtn){
     if(!runBtn.disabled)void import('../scripts/notebook-runner').then(m=>m.runNotebookCell(runBtn));

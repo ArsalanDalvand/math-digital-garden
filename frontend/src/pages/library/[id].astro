@@ -88,7 +88,7 @@ const noteProps = noteMetadata([
         </div>
       )}
       <NoteProperties note={noteProps} statusText="یادداشت شخصی" />
-      <WorkspaceNote slug={id} libraryId={id} />
+      <WorkspaceNote slug={id} libraryId={id} readOnly={isIpynb} />
       <LibraryActions id={id} />
       <article class="note" set:html={html} />
     </>

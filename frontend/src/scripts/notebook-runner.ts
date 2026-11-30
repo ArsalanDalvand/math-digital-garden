@@ -57,10 +57,35 @@ if 'matplotlib.pyplot' in _s.modules:
 _r
 `;
 
-export async function runNotebookCell(btn: HTMLButtonElement) {
+let batchRunning = false;
+export async function runNotebookCells(trigger: HTMLButtonElement, mode: 'all' | 'above') {
+  if (batchRunning) return;
+  const root = trigger.closest('.nb-notebook') ?? document;
+  const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-nb-run]')];
+  let list = buttons;
+  if (mode === 'above') {
+    const own = trigger.closest('.nb-cell-code')?.querySelector<HTMLButtonElement>('[data-nb-run]');
+    const idx = own ? buttons.indexOf(own) : -1;
+    if (idx < 0) return;
+    list = buttons.slice(0, idx + 1);
+  }
+  batchRunning = true;
+  trigger.disabled = true;
+  try {
+    for (const b of list) {
+      const ok = await runNotebookCell(b);
+      if (!ok) break;
+    }
+  } finally {
+    batchRunning = false;
+    trigger.disabled = false;
+  }
+}
+
+export async function runNotebookCell(btn: HTMLButtonElement): Promise<boolean> {
   const cell = btn.closest<HTMLElement>('.nb-cell-code');
   const code = cell?.querySelector<HTMLElement>('.nb-code-pre code')?.textContent ?? '';
-  if (!cell || !code.trim()) return;
+  if (!cell || !code.trim()) return true;
   const label = btn.querySelector('span');
   const original = label?.textContent ?? 'اجرا';
   const execEl = cell.querySelector<HTMLElement>('[data-nb-exec-count]');
@@ -70,6 +95,7 @@ export async function runNotebookCell(btn: HTMLButtonElement) {
   btn.disabled = true;
   if (execEl) execEl.textContent = 'In [*]:';
   let html = '';
+  let success = true;
   try {
     if (label) label.textContent = pyodidePromise ? 'در حال اجرا…' : 'بارگذاری Python…';
     const py = await getPyodide();
@@ -82,6 +108,7 @@ export async function runNotebookCell(btn: HTMLButtonElement) {
       value = await py.runPythonAsync(code);
     } catch (err) {
       failed = true;
+      success = false;
       buffer.push(String(err instanceof Error ? err.message : err));
     }
     const text = buffer.join('').replace(/\n$/, '');
@@ -107,6 +134,7 @@ export async function runNotebookCell(btn: HTMLButtonElement) {
   } catch (err) {
     html = `<pre class="nb-output-error" dir="ltr">${esc(String(err instanceof Error ? err.message : err))}</pre>`;
     if (execEl) execEl.textContent = 'In [ ]:';
+    success = false;
   } finally {
     btn.disabled = false;
     if (label) label.textContent = original;
@@ -115,4 +143,5 @@ export async function runNotebookCell(btn: HTMLButtonElement) {
     body.innerHTML = html || '<pre class="nb-output-stream" dir="ltr">(بدون خروجی)</pre>';
     outputs.hidden = false;
   }
+  return success;
 }

@@ -378,6 +378,9 @@ export async function renderJupyterNotebook(raw, renderCellMarkdown) {
       `<span class="nb-kernel-badge" dir="ltr">${langLabel}</span>` +
       `<span class="nb-cell-count">${cellCountLabel}</span>` +
       `</div>` +
+      (/py|sage/i.test(nb.language)
+        ? `<button type="button" class="nb-run-btn nb-run-all-btn" data-nb-run-all>${RUN_ICON_SVG}<span>اجرای همه</span></button>`
+        : '') +
       `<button type="button" class="nb-download-btn" data-ipynb-download>${DOWNLOAD_ICON_SVG}<span>دانلود فایل <bdi dir="ltr">.ipynb</bdi></span></button>` +
       `</div>`,
   );
@@ -412,7 +415,8 @@ export async function renderJupyterNotebook(raw, renderCellMarkdown) {
           `<span class="nb-exec-count" data-nb-exec-count>In [${execLabel}]:</span>` +
           `<span class="nb-code-lang">${safeLang}</span>` +
           (isPython
-            ? `<button type="button" class="nb-run-btn" data-nb-run aria-label="اجرای کد سلول">${RUN_ICON_SVG}<span>اجرا</span></button>`
+            ? `<button type="button" class="nb-run-btn" data-nb-run aria-label="اجرای کد سلول">${RUN_ICON_SVG}<span>اجرا</span></button>` +
+              `<button type="button" class="nb-run-btn" data-nb-run-above aria-label="اجرای همهٔ سلول‌ها تا این سلول" title="اجرای سلول‌های بالا و این سلول">⤒<span>تا اینجا</span></button>`
             : '') +
           `<button type="button" class="nb-copy-btn" data-copy-code="${safeCodeAttr}" aria-label="کپی کد سلول">${COPY_ICON_SVG}<span>کپی کد</span></button>` +
           `</div>` +
