@@ -1156,3 +1156,46 @@ pre {
 .nb-outputs[hidden] {
   display: none;
 }
+
+/* Mobile: long unbroken titles (e.g. File_Names_Like_This) must wrap instead of widening the page */
+.workspace-document > h1,
+.workspace-header,
+.workspace-header * {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.workspace-document {
+  min-width: 0;
+  max-width: 100%;
+}
+.nb-header {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.nb-header > * {
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .workspace-document > h1 {
+    font-size: clamp(1.25rem, 6vw, 1.75rem);
+    line-height: 1.35;
+  }
+  .nb-header {
+    justify-content: flex-start;
+  }
+  .nb-code-header {
+    flex-wrap: wrap;
+    row-gap: 0.35rem;
+  }
+}
+.published-meta-bar,
+.published-meta-pills {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.published-meta-pills > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
