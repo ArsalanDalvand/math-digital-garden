@@ -290,3 +290,21 @@ test('Built Astro SSR routes render Jupyter Notebooks (.ipynb) with KaTeX, code 
  assert.match(pubHtml,/class="nb-notebook"/);
  assert.match(pubHtml,/data-copy-code/);
 });
+
+test('Personal library note route renders newly created empty notes and .ipynb notebooks without NoteProperties TypeError',async()=>{
+ globalThis.fetch=async()=>Response.json({id:'cd2b6533-b6e0-438d-b86b-0d4512084b8d',kind:'note',title:'بببب',content:'',notes:[]});
+ const emptyRes=await app.render(new Request('http://test/library/cd2b6533-b6e0-438d-b86b-0d4512084b8d?edit=1'));
+ assert.equal(emptyRes.status,200);
+ const emptyHtml=await emptyRes.text();
+ assert.doesNotMatch(emptyHtml,/Internal server error/i);
+ assert.match(emptyHtml,/بببب/);
+ assert.match(emptyHtml,/data-workspace-note="cd2b6533-b6e0-438d-b86b-0d4512084b8d"/);
+
+ const nb=JSON.stringify({nbformat:4,nbformat_minor:5,cells:[{cell_type:'code',execution_count:1,source:'print(42)',outputs:[{output_type:'stream',name:'stdout',text:'42\n'}]}]});
+ globalThis.fetch=async()=>Response.json({id:'00000000-0000-4000-8000-000000000077',kind:'note',title:'نوتبوک من',content:nb,notes:[]});
+ const nbRes=await app.render(new Request('http://test/library/00000000-0000-4000-8000-000000000077'));
+ assert.equal(nbRes.status,200);
+ const nbHtml=await nbRes.text();
+ assert.doesNotMatch(nbHtml,/Internal server error/i);
+ assert.match(nbHtml,/class="nb-notebook"/);
+});

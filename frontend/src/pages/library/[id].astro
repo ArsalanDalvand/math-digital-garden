@@ -2,12 +2,11 @@
 import Reader from '../../layouts/Reader.astro';
 import WorkspaceNote from '../../components/WorkspaceNote.astro';
 import LibraryActions from '../../components/LibraryActions.astro';
-import {renderMarkdown} from '../../lib/markdown.mjs';
+import {noteMetadata, renderMarkdown} from '../../lib/markdown.mjs';
 import {isJupyterNotebook} from '../../lib/jupyter.mjs';
 import {buildNoteLinkResolver} from '../../lib/library-links.mjs';
 import NoteProperties from '../../components/NoteProperties.astro';
 import { escapeHtml } from '../../lib/canvas-sanitize.mjs';
-import {parseFrontmatter} from '@astrojs/markdown-remark';
 
 export const prerender = false;
 const id = Astro.params.id!;
@@ -72,12 +71,13 @@ if (html && linkResolver) {
   });
 }
 
-const frontmatter = item?.content ? parseFrontmatter(item.content).frontmatter : {};
-const noteProps = {
-  ...frontmatter,
-  title: item?.title || '',
-  tags: Array.isArray(frontmatter.tags) ? frontmatter.tags : []
-};
+const noteProps = noteMetadata([
+  {
+    slug: id,
+    title: item?.title || '',
+    current_content: item?.content || '',
+  },
+])[0];
 ---
 <Reader documentPage title={item?.title || 'یادداشت شخصی'}>
   {item?.kind === 'note' ? (
@@ -87,7 +87,7 @@ const noteProps = {
           <span class="note-status">پوشه: {item.root_folder_title}</span>
         </div>
       )}
-      <NoteProperties note={noteProps} />
+      <NoteProperties note={noteProps} statusText="یادداشت شخصی" />
       <WorkspaceNote slug={id} libraryId={id} />
       <LibraryActions id={id} />
       <article class="note" set:html={html} />

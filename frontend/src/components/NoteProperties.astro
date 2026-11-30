@@ -10,17 +10,37 @@ interface Props {
 }
 
 const { note, statusText = 'نسخهٔ رسمی' } = Astro.props;
-const kindInfo = (UMKO_KINDS as Record<string, { label: string; color: string; dark?: string }>)[note.kind];
-const subtypeLabel = (UMKO_SUBTYPES as Record<string, string>)[note.subtype] || note.subtype;
-const levelInfo = (UMKO_LEVELS as Record<string, { label: string; short: string }>)[note.level];
-const statusInfo = (UMKO_STATUSES as Record<string, { label: string; color: string }>)[note.status];
-const tracks = note.tracks.map((t) => (UMKO_TRACKS as Record<string, string>)[t] || t);
-const displayTags = filterDisplayTags(note.tags);
-const sloganHtml = renderInlineMathHtml(note.slogan_fa);
+const safeNote = note ?? ({} as Partial<IndexedNote>);
+const kindKey = typeof safeNote.kind === 'string' ? safeNote.kind : '';
+const subtypeKey = typeof safeNote.subtype === 'string' ? safeNote.subtype : '';
+const levelKey = typeof safeNote.level === 'string' ? safeNote.level : '';
+const statusKey = typeof safeNote.status === 'string' ? safeNote.status : '';
+const rawTracks = Array.isArray(safeNote.tracks) ? safeNote.tracks : [];
+const rawTags = Array.isArray(safeNote.tags) ? safeNote.tags : [];
+const mscSecondary = Array.isArray(safeNote.msc_secondary) ? safeNote.msc_secondary : [];
+const authorsList = Array.isArray(safeNote.authors) ? safeNote.authors : [];
+const sourcesList = Array.isArray(safeNote.sources) ? safeNote.sources : [];
+
+const kindInfo = (UMKO_KINDS as Record<string, { label: string; color: string; dark?: string }>)[kindKey];
+const subtypeLabel = (UMKO_SUBTYPES as Record<string, string>)[subtypeKey] || subtypeKey;
+const levelInfo = (UMKO_LEVELS as Record<string, { label: string; short: string }>)[levelKey];
+const statusInfo = (UMKO_STATUSES as Record<string, { label: string; color: string }>)[statusKey];
+const tracks = rawTracks.map((t) => (UMKO_TRACKS as Record<string, string>)[t] || t);
+const displayTags = filterDisplayTags(rawTags);
+const sloganHtml = renderInlineMathHtml(typeof safeNote.slogan_fa === 'string' ? safeNote.slogan_fa : '');
 
 const hasSecondaryMeta =
   tracks.length > 0 ||
-  Boolean(note.msc_primary || note.msc_secondary.length || note.uid || note.title_en || note.authors.length || note.sources.length || note.theory_scope || note.updated) ||
+  Boolean(
+    safeNote.msc_primary ||
+      mscSecondary.length ||
+      safeNote.uid ||
+      safeNote.title_en ||
+      authorsList.length ||
+      sourcesList.length ||
+      safeNote.theory_scope ||
+      safeNote.updated,
+  ) ||
   displayTags.length > 0;
 ---
 
@@ -41,7 +61,7 @@ const hasSecondaryMeta =
           <span>{levelInfo.label}</span>
         </span>
       )}
-      {statusInfo && note.status && note.status !== 'canonical' && (
+      {statusInfo && statusKey && statusKey !== 'canonical' && (
         <span class="note-badge note-badge-status" style={`--status-color: ${statusInfo.color}`}>
           {statusInfo.label}
         </span>
@@ -50,12 +70,12 @@ const hasSecondaryMeta =
     <span class="note-status">{statusText}</span>
   </div>
 
-  {note.status === 'deprecated' && (
+  {statusKey === 'deprecated' && (
     <div class="note-deprecated-alert" role="alert">
       <strong>این یادداشت منسوخ شده است</strong>
-      {note.superseded_by && (
+      {safeNote.superseded_by && (
         <span>
-          — نسخه جایگزین: <a href={noteHref(note.superseded_by)} class="wiki-link">{note.superseded_by}</a>
+          — نسخه جایگزین: <a href={noteHref(safeNote.superseded_by)} class="wiki-link">{safeNote.superseded_by}</a>
         </span>
       )}
     </div>
@@ -72,10 +92,10 @@ const hasSecondaryMeta =
         </span>
       </summary>
       <div class="note-meta-grid">
-        {note.title_en && (
+        {safeNote.title_en && (
           <div class="note-meta-row">
             <span class="note-meta-key">عنوان انگلیسی</span>
-            <span class="note-meta-val" dir="ltr">{note.title_en}</span>
+            <span class="note-meta-val" dir="ltr">{safeNote.title_en}</span>
           </div>
         )}
         {tracks.length > 0 && (
@@ -84,37 +104,37 @@ const hasSecondaryMeta =
             <span class="note-meta-val">{tracks.join('، ')}</span>
           </div>
         )}
-        {note.msc_primary && (
+        {safeNote.msc_primary && (
           <div class="note-meta-row">
             <span class="note-meta-key">کد موضوعی MSC</span>
             <span class="note-meta-val font-mono" dir="ltr">
-              {note.msc_primary}
-              {note.msc_secondary.length > 0 ? `, ${note.msc_secondary.join(', ')}` : ''}
+              {safeNote.msc_primary}
+              {mscSecondary.length > 0 ? `, ${mscSecondary.join(', ')}` : ''}
             </span>
           </div>
         )}
-        {note.theory_scope && (
+        {safeNote.theory_scope && (
           <div class="note-meta-row">
             <span class="note-meta-key">بستر نظری</span>
-            <span class="note-meta-val">{note.theory_scope}</span>
+            <span class="note-meta-val">{safeNote.theory_scope}</span>
           </div>
         )}
-        {note.authors.length > 0 && (
+        {authorsList.length > 0 && (
           <div class="note-meta-row">
             <span class="note-meta-key">نویسندگان</span>
-            <span class="note-meta-val">{note.authors.join('، ')}</span>
+            <span class="note-meta-val">{authorsList.join('، ')}</span>
           </div>
         )}
-        {note.sources.length > 0 && (
+        {sourcesList.length > 0 && (
           <div class="note-meta-row">
             <span class="note-meta-key">منابع</span>
-            <span class="note-meta-val">{note.sources.join('، ')}</span>
+            <span class="note-meta-val">{sourcesList.join('، ')}</span>
           </div>
         )}
-        {note.uid && (
+        {safeNote.uid && (
           <div class="note-meta-row">
             <span class="note-meta-key">شناسه</span>
-            <span class="note-meta-val font-mono" dir="ltr">{note.uid}</span>
+            <span class="note-meta-val font-mono" dir="ltr">{safeNote.uid}</span>
           </div>
         )}
         {displayTags.length > 0 && (
