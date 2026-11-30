@@ -82,6 +82,8 @@ const DOWNLOAD_ICON_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>';
 const COPY_ICON_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+const RUN_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>';
 
 /** @param {unknown} source */
 function normalizeSource(source) {
@@ -402,18 +404,23 @@ export async function renderJupyterNotebook(raw, renderCellMarkdown) {
       const hasOutputs = Boolean(outputsHtml);
       const safeCodeAttr = escapeHtml(cell.source);
       const safeLang = escapeHtml(nb.language);
+      const isPython = nb.language.toLowerCase().includes('py') || nb.language.toLowerCase() === 'sage';
 
       parts.push(
         `<section class="nb-cell nb-cell-code" dir="ltr">` +
           `<div class="nb-code-header">` +
-          `<span class="nb-exec-count">In [${execLabel}]:</span>` +
+          `<span class="nb-exec-count" data-nb-exec-count>In [${execLabel}]:</span>` +
           `<span class="nb-code-lang">${safeLang}</span>` +
+          (isPython
+            ? `<button type="button" class="nb-run-btn" data-nb-run aria-label="اجرای کد سلول">${RUN_ICON_SVG}<span>اجرا</span></button>`
+            : '') +
           `<button type="button" class="nb-copy-btn" data-copy-code="${safeCodeAttr}" aria-label="کپی کد سلول">${COPY_ICON_SVG}<span>کپی کد</span></button>` +
           `</div>` +
           `<pre class="nb-code-pre"><code class="language-${safeLang}">${highlighted}</code></pre>` +
-          (hasOutputs
-            ? `<div class="nb-outputs"><span class="nb-out-label">Out [${execLabel}]:</span><div class="nb-outputs-body">${outputsHtml}</div></div>`
-            : '') +
+          `<div class="nb-outputs"${hasOutputs ? '' : ' hidden'}>` +
+          `<span class="nb-out-label" data-nb-out-label>Out [${execLabel}]:</span>` +
+          `<div class="nb-outputs-body">${outputsHtml}</div>` +
+          `</div>` +
           `</section>`,
       );
       continue;

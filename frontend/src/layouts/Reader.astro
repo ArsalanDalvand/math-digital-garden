@@ -224,6 +224,12 @@ const siteDir = import.meta.env.PUBLIC_SITE_DIR || process.env.PUBLIC_SITE_DIR |
     return;
    }
 
+   const runBtn=target?.closest<HTMLButtonElement>('[data-nb-run]');
+   if(runBtn){
+    if(!runBtn.disabled)void import('../scripts/notebook-runner').then(m=>m.runNotebookCell(runBtn));
+    return;
+   }
+
    const dlBtn=target?.closest<HTMLButtonElement>('[data-ipynb-download]');
    if(!dlBtn||dlBtn.disabled)return;
    dlBtn.disabled=true;

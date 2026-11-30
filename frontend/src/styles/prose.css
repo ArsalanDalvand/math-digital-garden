@@ -1132,3 +1132,27 @@ pre {
     color: oklch(0.8 0.14 55);
   }
 }
+
+.nb-run-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-inline-start: auto;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--border, currentColor);
+  border-radius: 0.4rem;
+  background: transparent;
+  color: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.nb-run-btn:hover:not(:disabled) {
+  background: color-mix(in oklab, currentColor 10%, transparent);
+}
+.nb-run-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.nb-outputs[hidden] {
+  display: none;
+}
