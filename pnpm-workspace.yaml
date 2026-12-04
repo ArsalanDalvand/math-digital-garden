@@ -1,5 +1,7 @@
 packages:
   - 'frontend'
+overrides:
+  katex: '0.18.10'
 allowBuilds:
   esbuild: true
   sharp: true

@@ -116,3 +116,22 @@ def test_extract_note_edges_combines_frontmatter_relations_and_wikilinks():
     assert ("note-dim", "wikilink", "wikilink") in edges
     assert all(target != "note-self" for target, _, _ in edges)
     assert len(edges) == 3
+
+
+def test_extract_note_edges_parses_typed_inline_wikilinks_outside_math_and_code():
+    md = (
+        "---\n"
+        "uid: MK-CE01\n"
+        "---\n"
+        "آرایهٔ ماتریسی $[[1, 2]]$ و کد `[[fake]]{rel=refutes}` نادیده گرفته می‌شوند.\n"
+        'این مثال [[قضیه هاینه-بورل|قضیه]]{rel=refutes, condition="dim = inf"} را نقض می‌کند.\n'
+    )
+    fm, _ = extract_frontmatter(md)
+    lookup = {"قضیه هاینه-بورل": "heine-borel"}
+    edges = extract_note_edges(
+        md,
+        fm,
+        resolve_slug=lambda name: lookup.get(name),
+        current_slug="counterexample",
+    )
+    assert edges == [("heine-borel", "rel_refutes", "inline")]

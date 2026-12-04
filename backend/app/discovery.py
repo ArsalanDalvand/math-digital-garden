@@ -59,6 +59,53 @@ BOOKS_CATALOGUE_META: dict[str, dict[str, Any]] = {
             {"label": "گراف وابستگی", "slug": "alg-64aca55db469823c"},
         ],
     },
+    "foundations-to-topology": {
+        "order": 3,
+        "lang": "fa",
+        "title": "از منطق و برهان تا توپولوژی متری",
+        "edition": "نسخهٔ دوزبانه UMKO 2.0",
+        "description": (
+            "دورهٔ خودبسنده و گام‌به‌گام از منطق گزاره‌ای و سوری و استراتژی‌های برهان (وِلمن) "
+            "تا نظریهٔ مجموعه‌ها و شمارایی (هالموس) و میدان اعداد حقیقی و توپولوژی متری "
+            "(فصل‌های ۱ و ۲ رودین)."
+        ),
+        "entry_label": "نقشهٔ راه دوره",
+        "preferred_entry_slug": "overview",
+        "highlights": [
+            {"label": "نقشهٔ راه دوره", "slug": "overview"},
+            {"label": "فصل ۱: منطق گزاره‌ای", "slug": "ch01-sentential-logic-handout"},
+            {
+                "label": "فصل ۶: ترتیب، اصل انتخاب و شمارایی",
+                "slug": "ch06-order-choice-and-countability-handout",
+            },
+            {"label": "فصل ۸: توپولوژی مقدماتی", "slug": "ch08-rudin-basic-topology-handout"},
+        ],
+    },
+    "foundations-to-topology-en": {
+        "order": 4,
+        "lang": "en",
+        "title": "Foundations to Metric Topology (English)",
+        "edition": "UMKO 2.0 Bilingual Edition",
+        "description": (
+            "Self-contained curriculum from sentential & quantificational logic and proof "
+            "strategies (Velleman) through naive set theory and countability (Halmos) to the "
+            "real field and metric topology (Rudin Chapters 1–2)."
+        ),
+        "entry_label": "Course Overview",
+        "preferred_entry_slug": "overview--en",
+        "highlights": [
+            {"label": "Course Overview", "slug": "overview--en"},
+            {"label": "Ch 1: Sentential Logic", "slug": "ch01-sentential-logic-handout--en"},
+            {
+                "label": "Ch 6: Order, Choice & Countability",
+                "slug": "ch06-order-choice-and-countability-handout--en",
+            },
+            {
+                "label": "Ch 8: Basic Topology (Rudin)",
+                "slug": "ch08-rudin-basic-topology-handout--en",
+            },
+        ],
+    },
 }
 
 _FRONTMATTER_STRIP_RE = re.compile(r"\A---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)")
@@ -99,7 +146,15 @@ def build_sitemap_from_rows(
             kind = infer_kind(fm, normal_tags, row.title)
         subtype = str(fm.get("subtype") or "")
         level = str(fm.get("level") or "")
-        slogan = str(fm.get("slogan_fa") or "")
+        note_lang = (
+            str(fm.get("lang") or "").strip().lower()
+            or ("en" if row.slug.endswith("--en") else "fa")
+        )
+        slogan = (
+            str(fm.get("slogan_en") or fm.get("slogan_fa") or "")
+            if note_lang == "en"
+            else str(fm.get("slogan_fa") or fm.get("slogan_en") or "")
+        )
         uid = str(fm.get("uid") or "")
         tracks = _clean_tags(fm.get("tracks"))
 
@@ -125,6 +180,7 @@ def build_sitemap_from_rows(
             "level": level,
             "slogan": slogan,
             "uid": uid,
+            "lang": note_lang,
             "book_slug": getattr(row, "book_slug", ""),
             "chapter_slug": getattr(row, "chapter_slug", ""),
         }
@@ -140,7 +196,7 @@ def build_sitemap_from_rows(
             outgoing_by_id[src_id].append(tgt_path)
         if src_path not in backlinks_by_id[tgt_id]:
             backlinks_by_id[tgt_id].append(src_path)
-        if edge.edge_source == "frontmatter" and edge.relation_type != "wikilink":
+        if edge.edge_source in ("frontmatter", "inline") and edge.relation_type != "wikilink":
             rel_list = rels_by_id[src_id].setdefault(tgt_path, [])
             if edge.relation_type not in rel_list:
                 rel_list.append(edge.relation_type)
@@ -166,8 +222,39 @@ def build_books_catalogue(rows: list[Any]) -> dict[str, Any]:
         chapters = {str(item.chapter_slug or "").strip() for item in items if item.chapter_slug}
         slugs = {item.slug for item in items}
 
+        nav_title = next(
+            (
+                str(nav["book_title"]).strip()
+                for item in items
+                for nav in [
+                    item.render_meta.get("nav")
+                    if isinstance(getattr(item, "render_meta", None), dict)
+                    else None
+                ]
+                if (
+                    isinstance(nav, dict)
+                    and isinstance(nav.get("book_title"), str)
+                    and nav["book_title"].strip()
+                )
+            ),
+            None,
+        )
+        nav_entry = next(
+            (
+                item.slug
+                for item in items
+                for nav in [
+                    item.render_meta.get("nav")
+                    if isinstance(getattr(item, "render_meta", None), dict)
+                    else None
+                ]
+                if isinstance(nav, dict) and nav.get("is_entry") is True
+            ),
+            None,
+        )
+
         preferred = meta.get("preferred_entry_slug")
-        entry_slug = preferred if preferred in slugs else None
+        entry_slug = nav_entry or (preferred if preferred in slugs else None)
         if entry_slug is None:
             moc_candidate = next(
                 (
@@ -183,10 +270,27 @@ def build_books_catalogue(rows: list[Any]) -> dict[str, Any]:
             h for h in meta.get("highlights", []) if h["slug"] in slugs
         ]
 
+        detected_lang = next(
+            (
+                str(item.render_meta["lang"]).strip().lower()
+                for item in items
+                if isinstance(getattr(item, "render_meta", None), dict)
+                and isinstance(item.render_meta.get("lang"), str)
+                and item.render_meta["lang"].strip().lower() in {"fa", "en"}
+            ),
+            None,
+        )
+        book_lang = (
+            detected_lang
+            or meta.get("lang")
+            or ("en" if book_slug.endswith("-en") else "fa")
+        )
+
         books.append(
             {
                 "book_slug": book_slug,
-                "title": meta.get("title") or book_slug,
+                "lang": book_lang,
+                "title": nav_title or meta.get("title") or book_slug,
                 "edition": meta.get("edition") or "مخزن فعال",
                 "description": meta.get("description") or f"پایگاه دانش {book_slug}",
                 "note_count": len(items),
@@ -281,6 +385,7 @@ async def get_books(request: Request, db: DB) -> Response:
                 CanonicalNote.book_slug,
                 CanonicalNote.chapter_slug,
                 CanonicalNote.current_hash,
+                CanonicalNote.render_meta,
             ).order_by(CanonicalNote.slug)
         )
         rows = res.all()
@@ -385,18 +490,28 @@ async def search_notes(
         level_meta = UMKO_LEVELS.get(level_key, {})
         raw_score = float(row.score or 0.0)
         safe_score = round(raw_score, 4) if math.isfinite(raw_score) else 0.0
+        note_lang = (
+            str(fm.get("lang") or "").strip().lower()
+            or ("en" if row.slug.endswith("--en") else "fa")
+        )
+        slogan = (
+            str(fm.get("slogan_en") or fm.get("slogan_fa") or "")
+            if note_lang == "en"
+            else str(fm.get("slogan_fa") or fm.get("slogan_en") or "")
+        )
         items.append(
             {
                 "slug": row.slug,
                 "title": row.title,
                 "book_slug": row.book_slug,
                 "chapter_slug": row.chapter_slug,
+                "lang": note_lang,
                 "kind": note_kind,
                 "kind_label": kind_meta.get("label", ""),
                 "kind_color": kind_meta.get("color", ""),
                 "level": level_key,
                 "level_label": level_meta.get("label", ""),
-                "slogan": str(fm.get("slogan_fa") or ""),
+                "slogan": slogan,
                 "tags": tags_list,
                 "tracks": _clean_tags(fm.get("tracks")),
                 "snippet": extract_search_snippet(row.current_content, clean_q),

@@ -27,6 +27,7 @@ playwright-report/
 
 # Local tooling and editor files
 .claude/worktrees/
+.garden-cache/
 .DS_Store
 .idea/
 *.log

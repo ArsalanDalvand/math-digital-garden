@@ -1,6 +1,6 @@
-import katex from 'katex';
 import { escapeHtml } from './canvas-sanitize.mjs';
 import { renderInlineMathHtml } from './inline-katex.mjs';
+import { createFreshMacros, renderIsolatedKatex } from './pipeline/katex-core.mjs';
 
 const DISPLAY_MATH_RE = /(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$/g;
 
@@ -36,10 +36,10 @@ export function renderCommentHtml(content) {
     }
     const formula = (match[1] ?? '').trim();
     if (formula) {
-      const katexHtml = katex.renderToString(formula, {
+      const katexHtml = renderIsolatedKatex(formula, {
         displayMode: true,
+        macros: createFreshMacros(),
         throwOnError: false,
-        strict: 'ignore',
       });
       out += `<div class="comment-display-math" dir="ltr">${katexHtml}</div>`;
     } else {

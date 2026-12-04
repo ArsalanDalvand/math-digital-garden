@@ -15,6 +15,39 @@ const brandName =
 
 const FALLBACK_BOOKS = [
   {
+    book_slug: 'foundations-to-topology',
+    title: 'از منطق و برهان تا توپولوژی متری',
+    edition: 'UMKO v2.0 · دوزبانه',
+    description:
+      'دورهٔ جامع ۸ فصلی از منطق گزاره‌ای و سوری، استراتژی‌های برهان، استقرا، نظریهٔ مجموعه‌ها، روابط و توابع، اصل انتخاب و شمارایی تا میدان اعداد حقیقی و توپولوژی متری رودین.',
+    note_count: 0,
+    entry_slug: 'overview',
+    entry_label: 'نقشهٔ راه دوره',
+    highlights: [
+      { label: 'فصل ۱: منطق گزاره‌ای', slug: 'ch01-sentential-logic-handout' },
+      { label: 'فصل ۳: استراتژی‌های برهان', slug: 'ch03-proof-strategies-handout' },
+      { label: 'فصل ۶: ترتیب و شمارایی', slug: 'ch06-order-choice-and-countability-handout' },
+      { label: 'فصل ۸: توپولوژی متری', slug: 'ch08-rudin-basic-topology-handout' },
+      { label: 'Foundations to Metric Topology (EN)', slug: 'overview--en' },
+    ],
+  },
+  {
+    book_slug: 'foundations-to-topology-en',
+    title: 'Foundations to Metric Topology (EN)',
+    edition: 'UMKO v2.0 · English',
+    description:
+      'Bilingual 8-chapter course covering sentential & quantificational logic, proof strategies, induction, sets & functions, order, choice & countability, real/Euclidean spaces, and basic metric topology.',
+    note_count: 0,
+    entry_slug: 'overview--en',
+    entry_label: 'Course Roadmap (EN)',
+    highlights: [
+      { label: 'Ch 1: Sentential Logic', slug: 'ch01-sentential-logic-handout--en' },
+      { label: 'Ch 6: Order & Countability', slug: 'ch06-order-choice-and-countability-handout--en' },
+      { label: 'Ch 8: Basic Topology', slug: 'ch08-rudin-basic-topology-handout--en' },
+      { label: 'نسخهٔ فارسی دوره', slug: 'overview' },
+    ],
+  },
+  {
     book_slug: 'axler',
     title: 'جبر خطی آکسلر (Linear Algebra Done Right)',
     edition: 'ویرایش چهارم ۲۰۲۴',
@@ -115,12 +148,23 @@ if (booksData?.books?.length) {
       </div>
 
       <div class="kb-grid">
-        {activeBooks.map((book) => (
-          <article class="kb-card active-card" data-book-slug={book.book_slug}>
+        {activeBooks.map((book) => {
+          const isEnglishBook = book.book_slug === 'foundations-to-topology-en';
+          const highlights = book.highlights || [];
+          const hasEnglishOverviewLink = highlights.some((item) => item.slug === 'overview--en');
+          return (
+          <article
+            class="kb-card active-card"
+            data-book-slug={book.book_slug}
+            dir={isEnglishBook ? 'ltr' : undefined}
+            lang={isEnglishBook ? 'en' : undefined}
+          >
             <div class="card-header">
               <span class="badge active-badge">
                 {book.note_count > 0
-                  ? `${book.note_count.toLocaleString('fa-IR')} یادداشت`
+                  ? isEnglishBook
+                    ? `${book.note_count} notes`
+                    : `${book.note_count.toLocaleString('fa-IR')} یادداشت`
                   : bookDisplayLabel(book.book_slug)}
               </span>
               {book.edition && <span class="card-tag">{book.edition}</span>}
@@ -132,22 +176,28 @@ if (booksData?.books?.length) {
             <div class="card-actions">
               <a href={noteHref(book.entry_slug)} class="action-btn primary-btn">
                 <Compass size={14} aria-hidden="true" />
-                <span>{book.entry_label || 'شروع مطالعه'}</span>
+                <span>{book.entry_label || (isEnglishBook ? 'Start Reading' : 'شروع مطالعه')}</span>
               </a>
-              {(book.highlights || []).map((item) => (
+              {highlights.map((item) => (
                 <a href={noteHref(item.slug)} class="action-btn secondary-btn">{item.label}</a>
               ))}
+              {book.book_slug === 'foundations-to-topology' && !hasEnglishOverviewLink && (
+                <a href={noteHref('overview--en')} class="action-btn secondary-btn" dir="ltr" lang="en">
+                  Foundations to Metric Topology (EN)
+                </a>
+              )}
               {book.book_slug && (
                 <a
                   href={`/search?book=${encodeURIComponent(book.book_slug)}`}
                   class="action-btn secondary-btn"
                 >
-                  همهٔ یادداشت‌های این کتاب
+                  {isEnglishBook ? 'All Notes in This Book' : 'همهٔ یادداشت‌های این کتاب'}
                 </a>
               )}
             </div>
           </article>
-        ))}
+          );
+        })}
       </div>
     </section>
 

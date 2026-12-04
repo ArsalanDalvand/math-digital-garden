@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import Reader from '../layouts/Reader.astro';
 import { buildNoteLinkResolver } from '../lib/library-links.mjs';
-import { renderMarkdown } from '../lib/markdown.mjs';
+import { bodyStartsWithH1, renderMarkdown } from '../lib/markdown.mjs';
 import LibraryActions from './LibraryActions.astro';
 
 interface Props {
@@ -99,7 +99,7 @@ const visMode = token ? 'unlisted' : 'public';
 const visText = token ? 'پیوند اختصاصی' : 'نسخهٔ منتشرشده';
 ---
 
-<Reader documentPage title={activeTitle}>
+<Reader documentPage title={activeTitle} hidePageHeading={bodyStartsWithH1(html)}>
   {
     hasSidebarTree && (
       <section

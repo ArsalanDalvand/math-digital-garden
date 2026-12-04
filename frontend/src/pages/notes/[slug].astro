@@ -4,7 +4,12 @@ import WorkspaceNote from '../../components/WorkspaceNote.astro';
 import CanonicalActions from '../../components/CanonicalActions.astro';
 import GeoGebra from '../../components/GeoGebra.astro';
 import { getKnowledgeIndex } from '../../lib/catalogue.mjs';
-import { renderSingleNote, type RenderedNote } from '../../lib/markdown.mjs';
+import {
+  detectNoteLang,
+  renderSingleNote,
+  resolveNotePeerSlug,
+  type RenderedNote,
+} from '../../lib/markdown.mjs';
 import Connections from '../../components/Connections.astro';
 import NoteGraph from '../../components/NoteGraph.astro';
 import InlinePreviews from '../../components/InlinePreviews.astro';
@@ -56,13 +61,30 @@ if (!/^[\p{L}\p{N}_-]{1,255}$/u.test(slug)) {
     message = 'دریافت یادداشت موقتاً امکان‌پذیر نیست. دوباره تلاش کنید.';
   }
 }
+const noteLang: 'fa' | 'en' = current
+  ? detectNoteLang(current)
+  : slug.endsWith('--en')
+    ? 'en'
+    : 'fa';
+const noteDir: 'rtl' | 'ltr' = noteLang === 'en' ? 'ltr' : 'rtl';
+const peerSlug = current ? resolveNotePeerSlug(current, bySlug) : '';
+const isEn = noteLang === 'en';
+const statusLabel = isEn ? 'Canonical Version' : 'نسخهٔ رسمی';
+const outgoingTitle = isEn ? 'Outgoing Links' : 'پیوندهای این یادداشت';
+const backlinksTitle = isEn ? 'Backlinks' : 'ارجاعات به این یادداشت';
 ---
-<Reader title={title} headings={current?.headings}>
-  {message ? <p role="status">{message}</p> : <>{current && <NoteProperties note={current} statusText="نسخهٔ رسمی" />}
-    <WorkspaceNote slug={slug} /><article class="note" data-ai-scope="canonical" data-ai-hash={aiHash} set:html={html} /><GeoGebra />
+<Reader
+  title={title}
+  headings={current?.headings}
+  hidePageHeading={Boolean(current?.hasLeadingH1)}
+  noteLang={noteLang}
+  noteDir={noteDir}
+>
+  {message ? <p role="status">{message}</p> : <>{current && <NoteProperties note={current} bySlug={bySlug} statusText={statusLabel} noteLang={noteLang} noteDir={noteDir} peerSlug={peerSlug} />}
+    <WorkspaceNote slug={slug} /><article class="note" dir={noteDir} lang={noteLang} data-ai-scope="canonical" data-ai-hash={aiHash} set:html={html} /><GeoGebra />
 
     <CanonicalActions slug={slug} title={title}/>
-    {current && <><InlinePreviews /><SemanticConnections note={current} bySlug={bySlug} /><div class="note-connections"><Connections title="پیوندهای این یادداشت" direction="outgoing" currentSlug={current.slug} slugs={current.outgoing} bySlug={bySlug} /><Connections title="ارجاعات به این یادداشت" direction="incoming" currentSlug={current.slug} slugs={current.backlinks} bySlug={bySlug} /></div>{neighbors && (neighbors.prev || neighbors.next) && <NotePager {...neighbors} />}</>}</>}
+    {current && <><InlinePreviews /><SemanticConnections note={current} bySlug={bySlug} /><div class="note-connections" dir={noteDir} lang={noteLang}><Connections title={outgoingTitle} direction="outgoing" currentSlug={current.slug} slugs={current.outgoing} bySlug={bySlug} /><Connections title={backlinksTitle} direction="incoming" currentSlug={current.slug} slugs={current.backlinks} bySlug={bySlug} /></div>{neighbors && (neighbors.prev || neighbors.next) && <NotePager {...neighbors} />}</>}</>}
   <div slot="tools">{!message && current && <NoteGraph slug={slug} />}</div>
 </Reader>
 <style>

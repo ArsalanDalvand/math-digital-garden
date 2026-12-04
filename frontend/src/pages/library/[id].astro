@@ -2,7 +2,7 @@
 import Reader from '../../layouts/Reader.astro';
 import WorkspaceNote from '../../components/WorkspaceNote.astro';
 import LibraryActions from '../../components/LibraryActions.astro';
-import {noteMetadata, renderMarkdown} from '../../lib/markdown.mjs';
+import { bodyStartsWithH1, noteMetadata, renderMarkdown } from '../../lib/markdown.mjs';
 import {isJupyterNotebook} from '../../lib/jupyter.mjs';
 import {buildNoteLinkResolver} from '../../lib/library-links.mjs';
 import NoteProperties from '../../components/NoteProperties.astro';
@@ -79,7 +79,7 @@ const noteProps = noteMetadata([
   },
 ])[0];
 ---
-<Reader documentPage title={item?.title || 'یادداشت شخصی'}>
+<Reader documentPage title={item?.title || 'یادداشت شخصی'} hidePageHeading={bodyStartsWithH1(html)}>
   {item?.kind === 'note' ? (
     <>
       {item.root_folder_title && (

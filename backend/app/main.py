@@ -1,13 +1,14 @@
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from hashlib import sha256
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import or_, select
@@ -55,7 +56,13 @@ class NoteResponse(BaseModel):
     relative_path: str
     current_content: str
     current_hash: str
+    render_meta: dict[str, Any] | None = None
     updated_at: datetime
+
+    @field_validator("render_meta", mode="before")
+    @classmethod
+    def _coerce_render_meta(cls, value: Any) -> dict[str, Any] | None:
+        return value if isinstance(value, dict) and value else None
 
 
 class NoteMetaResponse(BaseModel):
@@ -67,7 +74,13 @@ class NoteMetaResponse(BaseModel):
     chapter_slug: str
     relative_path: str
     current_hash: str
+    render_meta: dict[str, Any] | None = None
     updated_at: datetime
+
+    @field_validator("render_meta", mode="before")
+    @classmethod
+    def _coerce_optional_render_meta(cls, value: Any) -> dict[str, Any] | None:
+        return value if isinstance(value, dict) and value else None
 
 
 @app.get("/health")
@@ -83,7 +96,7 @@ async def get_note_session(slug: NoteSlug) -> AsyncIterator[AsyncSession]:
         yield session
 
 
-@app.get("/api/notes/{slug}", response_model=NoteResponse)
+@app.get("/api/notes/{slug}", response_model=NoteResponse, response_model_exclude_none=True)
 async def read_note(
     slug: NoteSlug,
     session: Annotated[AsyncSession, Depends(get_note_session)],
@@ -125,6 +138,7 @@ async def list_catalogue_meta(
         CanonicalNote.chapter_slug,
         CanonicalNote.relative_path,
         CanonicalNote.current_hash,
+        CanonicalNote.render_meta,
         CanonicalNote.updated_at,
     ).order_by(CanonicalNote.slug)
     try:
@@ -134,7 +148,11 @@ async def list_catalogue_meta(
         raise HTTPException(503, "Database unavailable") from None
 
     digest = sha256(
-        "\n".join(f"{row.slug}:{row.current_hash}" for row in rows).encode("utf-8")
+        "\n".join(
+            f"{row.slug}:{row.current_hash}:"
+            f"{json.dumps(getattr(row, 'render_meta', None) or {}, sort_keys=True)}"
+            for row in rows
+        ).encode("utf-8")
     ).hexdigest()[:16]
     etag = f'W/"{digest}"'
     headers = {"ETag": etag, "Cache-Control": "no-cache"}
@@ -142,13 +160,15 @@ async def list_catalogue_meta(
         return Response(status_code=304, headers=headers)
 
     payload = [
-        NoteMetaResponse.model_validate(row, from_attributes=True).model_dump(mode="json")
+        NoteMetaResponse.model_validate(row, from_attributes=True).model_dump(
+            mode="json", exclude_none=True
+        )
         for row in rows
     ]
     return JSONResponse(content=payload, headers=headers)
 
 
-@app.get("/api/notes", response_model=list[NoteResponse])
+@app.get("/api/notes", response_model=list[NoteResponse], response_model_exclude_none=True)
 async def list_notes(
     session: Annotated[AsyncSession, Depends(get_catalogue_session)],
     offset: CatalogueOffset = 0,

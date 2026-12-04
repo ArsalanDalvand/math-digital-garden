@@ -308,3 +308,305 @@ test('Personal library note route renders newly created empty notes and .ipynb n
  assert.doesNotMatch(nbHtml,/Internal server error/i);
  assert.match(nbHtml,/class="nb-notebook"/);
 });
+
+test('Phase A SSR reader deduplicates leading H1, renders instructor/theory_scope/superseded_by, tabs, quiz, eqref, and _order.yaml tree', async () => {
+  const theory = {
+    slug: 'theory-groups',
+    title: 'نظریه گروه‌ها',
+    current_content: '---\nuid: "MK-TH01"\ntitle_fa: "نظریهٔ گروه‌ها"\n---\n# نظریه گروه‌ها\nمتن نظریه.',
+    current_hash: 'h-th',
+    relative_path: 'alg/01-ch/theory.md',
+    render_meta: { nav: { book_title: 'جبر نمونه', ranks: [1, 0] } },
+  };
+  const replacement = {
+    slug: 'new-def',
+    title: 'تعریف جدید',
+    current_content: '---\nuid: "MK-ND01"\ntitle_fa: "تعریف به‌روزشده"\n---\n# تعریف جدید\nمتن جایگزین.',
+    current_hash: 'h-nd',
+    relative_path: 'alg/01-ch/new-def.md',
+    render_meta: { nav: { book_title: 'جبر نمونه', ranks: [1, 1] } },
+  };
+  const mainNote = {
+    slug: 'phase-a-note',
+    title: 'یادداشت فاز الف',
+    current_hash: 'h-main',
+    relative_path: 'alg/00-moc.md',
+    render_meta: { nav: { book_title: 'جبر نمونه', ranks: [0] } },
+    current_content: [
+      '---',
+      'uid: "MK-PA01"',
+      'kind: "assertion"',
+      'status: "deprecated"',
+      'superseded_by: "[[MK-ND01]]"',
+      'theory_scope: "[[MK-TH01]]"',
+      'instructor: "دکتر علائیان"',
+      '---',
+      '# یادداشت فاز الف',
+      '',
+      '$$\n\\begin{equation}\n\\label{eq:euler}\ne^{i\\pi} + 1 = 0\n\\end{equation}\n$$',
+      '',
+      'بر اساس \\eqref{eq:euler} و $\\mathbb{1}_A$:',
+      '',
+      '> [!proof]- اثبات',
+      '> ### گام ۱: شروع',
+      '> متن گام.',
+      '',
+      '::::tabs',
+      ':::tab[نمای اول]',
+      'متن تب اول.',
+      ':::',
+      ':::tab[نمای دوم]',
+      'متن تب دوم.',
+      ':::',
+      '::::',
+      '',
+      '```quiz',
+      "prompt: 'کدام صحیح است؟'",
+      'options:',
+      "  - text: '$1$'",
+      '    correct: true',
+      "  - text: '$0$'",
+      '    correct: false',
+      '```',
+    ].join('\n'),
+  };
+
+  globalThis.fetch = async (url) => {
+    const s = String(url);
+    if (s.endsWith('/api/catalogue/meta')) {
+      return Response.json([mainNote, theory, replacement].map(({ current_content: _, ...m }) => m));
+    }
+    if (s.includes('?')) return Response.json([mainNote, theory, replacement]);
+    if (s.endsWith('/api/notes/phase-a-note')) return Response.json(mainNote);
+    if (s.endsWith('/api/notes/theory-groups')) return Response.json(theory);
+    return Response.json(replacement);
+  };
+
+  const res = await app.render(new Request('http://test/notes/phase-a-note'));
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  const dom = new JSDOM(html);
+
+  // Leading H1 suppressed outer H1 so total <h1> count is strictly 1
+  assert.equal(dom.window.document.querySelectorAll('h1').length, 1);
+  assert.equal(dom.window.document.querySelectorAll('.workspace-document > h1').length, 0);
+
+  // NoteProperties displays instructor, resolved theory_scope, and superseded_by links
+  assert.match(html, /دکتر علائیان/);
+  assert.match(html, /href="\/notes\/theory-groups"[^>]*>\s*نظریهٔ گروه‌ها\s*<\/a>/);
+  assert.match(html, /href="\/notes\/new-def"[^>]*>\s*تعریف به‌روزشده\s*<\/a>/);
+
+  // eqref, proof step heading, umko-tabs, and quiz SSR host
+  assert.match(html, /href="#eq-euler" class="umko-eqref"/);
+  assert.match(html, /class="proof-step-title"/);
+  assert.match(html, /<umko-tabs/);
+  assert.match(html, /data-umko-quiz=/);
+
+  // /api/library-tree honors _order.yaml nav book_title and order ranks
+  const treeRes = await app.render(new Request('http://test/api/library-tree'));
+  assert.equal(treeRes.status, 200);
+  const tree = await treeRes.json();
+  assert.equal(tree[0].label, 'جبر نمونه');
+  assert.equal(tree[0].items[0].label, 'یادداشت فاز الف');
+  assert.equal(tree[0].items[1].label, '01-ch');
+});
+
+test('Bilingual UMKO v2.0 SSR reader renders locale switcher, dir/lang, locale-aware wikilinks, directive #id transclusion, and bilingual sidebar tree', async () => {
+  const thmFa = {
+    slug: 'theorem-heine-borel',
+    title: 'قضیهٔ هاینه–بورل',
+    current_hash: 'h-hb-fa',
+    book_slug: 'foundations-to-topology',
+    chapter_slug: 'ch08-rudin-basic-topology',
+    relative_path: 'foundations-to-topology/ch08-rudin-basic-topology/theorem-heine-borel.md',
+    render_meta: {
+      lang: 'fa',
+      canonical_slug: 'theorem-heine-borel',
+      peer_slug: 'theorem-heine-borel--en',
+      title_fa: 'قضیهٔ هاینه–بورل',
+      title_en: 'Heine-Borel Theorem',
+      slogan_fa: 'در $\\mathbb{R}^k$ فشردگی معادل بسته و کران‌دار بودن است.',
+      slogan_en: 'In $\\mathbb{R}^k$, compact equals closed and bounded.',
+      nav: {
+        ranks: [8, 1],
+        folder_titles: { 'ch08-rudin-basic-topology': 'فصل ۸ توپولوژی مقدماتی' },
+      },
+    },
+    current_content: [
+      '---',
+      'uid: "FT-HB01"',
+      'slug: "theorem-heine-borel"',
+      'lang: "fa"',
+      'kind: "assertion"',
+      'title_fa: "قضیهٔ هاینه–بورل"',
+      'title_en: "Heine-Borel Theorem"',
+      'slogan_fa: "در $\\\\mathbb{R}^k$ فشردگی معادل بسته و کران‌دار بودن است."',
+      '---',
+      ':::theorem[قضیهٔ هاینه–بورل]{#statement}',
+      'هر زیرمجموعهٔ بسته و کران‌دار از $\\mathbb{R}^k$ فشرده است.',
+      ':::',
+      '',
+      'برای جزئیات ببینید: [[proof-heine-borel]].',
+      '',
+      '![[proof-heine-borel#proof]]',
+    ].join('\n'),
+  };
+
+  const proofFa = {
+    slug: 'proof-heine-borel',
+    title: 'برهان قضیهٔ هاینه–بورل',
+    current_hash: 'h-phb-fa',
+    book_slug: 'foundations-to-topology',
+    chapter_slug: 'ch08-rudin-basic-topology',
+    relative_path: 'foundations-to-topology/ch08-rudin-basic-topology/proof-heine-borel.md',
+    render_meta: {
+      lang: 'fa',
+      canonical_slug: 'proof-heine-borel',
+      peer_slug: 'proof-heine-borel--en',
+      title_fa: 'برهان قضیهٔ هاینه–بورل',
+      title_en: 'Proof of the Heine-Borel Theorem',
+      nav: {
+        ranks: [8, 2],
+        folder_titles: { 'ch08-rudin-basic-topology': 'فصل ۸ توپولوژی مقدماتی' },
+      },
+    },
+    current_content: [
+      '---',
+      'uid: "FT-PHB01"',
+      'slug: "proof-heine-borel"',
+      'lang: "fa"',
+      'title_fa: "برهان قضیهٔ هاینه–بورل"',
+      'title_en: "Proof of the Heine-Borel Theorem"',
+      '---',
+      ':::::proof[برهان]{#proof}',
+      'گام اصلی برهان فارسی در $\\mathbb{R}^k$.',
+      ':::::',
+    ].join('\n'),
+  };
+
+  const thmEn = {
+    slug: 'theorem-heine-borel--en',
+    title: 'Heine-Borel Theorem',
+    current_hash: 'h-hb-en',
+    book_slug: 'foundations-to-topology-en',
+    chapter_slug: 'ch08-rudin-basic-topology',
+    relative_path: 'foundations-to-topology-en/ch08-rudin-basic-topology/theorem-heine-borel.md',
+    render_meta: {
+      lang: 'en',
+      canonical_slug: 'theorem-heine-borel',
+      peer_slug: 'theorem-heine-borel',
+      title_fa: 'قضیهٔ هاینه–بورل',
+      title_en: 'Heine-Borel Theorem',
+      slogan_fa: 'در $\\mathbb{R}^k$ فشردگی معادل بسته و کران‌دار بودن است.',
+      slogan_en: 'In $\\mathbb{R}^k$, compact equals closed and bounded.',
+      nav: {
+        ranks: [8, 1],
+        folder_titles: { 'ch08-rudin-basic-topology': 'Ch 8: Basic Topology' },
+      },
+    },
+    current_content: [
+      '---',
+      'uid: "FT-HB01"',
+      'slug: "theorem-heine-borel"',
+      'lang: "en"',
+      'kind: "assertion"',
+      'title_fa: "قضیهٔ هاینه–بورل"',
+      'title_en: "Heine-Borel Theorem"',
+      'slogan_en: "In $\\\\mathbb{R}^k$, compact equals closed and bounded."',
+      '---',
+      ':::theorem[Heine-Borel Theorem]{#statement}',
+      'Every closed and bounded subset of $\\mathbb{R}^k$ is compact.',
+      ':::',
+      '',
+      'See [[proof-heine-borel]] for details.',
+      '',
+      '![[proof-heine-borel#proof]]',
+    ].join('\n'),
+  };
+
+  const proofEn = {
+    slug: 'proof-heine-borel--en',
+    title: 'Proof of the Heine-Borel Theorem',
+    current_hash: 'h-phb-en',
+    book_slug: 'foundations-to-topology-en',
+    chapter_slug: 'ch08-rudin-basic-topology',
+    relative_path: 'foundations-to-topology-en/ch08-rudin-basic-topology/proof-heine-borel.md',
+    render_meta: {
+      lang: 'en',
+      canonical_slug: 'proof-heine-borel',
+      peer_slug: 'proof-heine-borel',
+      title_fa: 'برهان قضیهٔ هاینه–بورل',
+      title_en: 'Proof of the Heine-Borel Theorem',
+      nav: {
+        ranks: [8, 2],
+        folder_titles: { 'ch08-rudin-basic-topology': 'Ch 8: Basic Topology' },
+      },
+    },
+    current_content: [
+      '---',
+      'uid: "FT-PHB01"',
+      'slug: "proof-heine-borel"',
+      'lang: "en"',
+      'title_fa: "برهان قضیهٔ هاینه–بورل"',
+      'title_en: "Proof of the Heine-Borel Theorem"',
+      '---',
+      ':::::proof[Proof]{#proof}',
+      'Core English proof step in $\\mathbb{R}^k$.',
+      ':::::',
+    ].join('\n'),
+  };
+
+  const allNotes = [thmFa, proofFa, thmEn, proofEn];
+  const bySlugMap = new Map(allNotes.map((n) => [n.slug, n]));
+
+  globalThis.fetch = async (url) => {
+    const s = String(url);
+    if (s.endsWith('/api/catalogue/meta')) {
+      return Response.json(allNotes.map(({ current_content: _, ...m }) => m));
+    }
+    if (s.includes('?')) return Response.json(allNotes);
+    for (const [k, v] of bySlugMap) {
+      if (s.endsWith(`/api/notes/${k}`)) return Response.json(v);
+    }
+    return new Response(null, { status: 404 });
+  };
+
+  // 1. Persian note
+  const faRes = await app.render(new Request('http://test/notes/theorem-heine-borel'));
+  assert.equal(faRes.status, 200);
+  const faHtml = await faRes.text();
+  assert.match(faHtml, /<article class="note" dir="rtl" lang="fa"/);
+  assert.match(faHtml, /نسخهٔ رسمی/);
+  assert.match(faHtml, /پیوندهای این یادداشت/);
+  assert.match(faHtml, /href="\/notes\/theorem-heine-borel--en"[^>]*>English<\/a>/);
+  assert.match(faHtml, /href="\/notes\/proof-heine-borel"[^>]*>برهان قضیهٔ هاینه–بورل<\/a>/);
+  assert.match(faHtml, /class="umko-transclusion transclusion"/);
+  assert.match(faHtml, /گام اصلی برهان فارسی/);
+  assert.doesNotMatch(faHtml, /Core English proof step/);
+
+  // 2. English note
+  const enRes = await app.render(new Request('http://test/notes/theorem-heine-borel--en'));
+  assert.equal(enRes.status, 200);
+  const enHtml = await enRes.text();
+  assert.match(enHtml, /<article class="note" dir="ltr" lang="en"/);
+  assert.match(enHtml, /Canonical Version/);
+  assert.match(enHtml, /Outgoing Links/);
+  assert.match(enHtml, /compact equals closed and bounded/);
+  assert.match(enHtml, /href="\/notes\/theorem-heine-borel"[^>]*>فارسی<\/a>/);
+  assert.match(enHtml, /href="\/notes\/proof-heine-borel--en"[^>]*>Proof of the Heine-Borel Theorem<\/a>/);
+  assert.match(enHtml, /class="umko-transclusion transclusion"/);
+  assert.match(enHtml, /Core English proof step/);
+  assert.doesNotMatch(enHtml, /گام اصلی برهان فارسی/);
+
+  // 3. Bilingual sidebar tree registers both book titles and chapter labels
+  const treeRes = await app.render(new Request('http://test/api/library-tree'));
+  assert.equal(treeRes.status, 200);
+  const tree = await treeRes.json();
+  const labels = tree.map((b) => b.label);
+  assert.ok(labels.includes('از منطق و برهان تا توپولوژی متری'));
+  assert.ok(labels.includes('Foundations to Metric Topology (EN)'));
+  const faBook = tree.find((b) => b.label === 'از منطق و برهان تا توپولوژی متری');
+  const enBook = tree.find((b) => b.label === 'Foundations to Metric Topology (EN)');
+  assert.equal(faBook.items[0].label, 'فصل ۸ توپولوژی مقدماتی');
+  assert.equal(enBook.items[0].label, 'Ch 8: Basic Topology');
+});

@@ -24,6 +24,26 @@ pre {
   font-size: calc(1.05em * var(--math-scale, 1));
 }
 
+/* Prevent Tailwind v4 Preflight svg { display: block; height: auto } from distorting KaTeX roots/delimiters */
+.katex-html svg {
+  height: inherit;
+  display: inline;
+}
+
+@font-face {
+  font-family: 'UMKO-BB-Math';
+  src: url('/fonts/umko-bb-math.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+1D7D8-1D7E1, U+1D552-1D56B;
+}
+
+.katex .umko-bb {
+  font-family: 'UMKO-BB-Math', 'STIX Two Math', 'Latin Modern Math', 'Cambria Math', 'Noto Sans Math', serif;
+  font-style: normal;
+}
+
 .katex-display {
   position: relative;
   display: block;
@@ -428,6 +448,10 @@ pre {
     --callout-color: #059669;
   }
 
+  [data-callout-type='answer'] {
+    --callout-color: #047857;
+  }
+
   [data-callout-type='corollary'] {
     --callout-color: #4f46e5;
   }
@@ -510,6 +534,10 @@ pre {
   }
   :root[data-theme='dark'] [data-callout-type='lemma'],
   :root[data-theme='dark'] [data-callout-type='solution'] {
+    --callout-color: #34d399;
+  }
+
+  :root[data-theme='dark'] [data-callout-type='answer'] {
     --callout-color: #34d399;
   }
   :root[data-theme='dark'] [data-callout-type='corollary'] {
@@ -1198,4 +1226,954 @@ pre {
 .published-meta-pills > * {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* Proof step pseudo-headings (kept out of page TOC while visually styled inside [!proof]) */
+[data-callout-type='proof'] .proof-step-title {
+  margin-block: 0.9rem 0.35rem;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--foreground);
+  border-inline-start: 2px solid color-mix(in srgb, var(--callout-color) 55%, transparent);
+  padding-inline-start: 0.65rem;
+}
+
+/* SSR equation numbering & \eqref/\ref anchors */
+.umko-equation,
+.umko-eq-anchor {
+  scroll-margin-top: 6rem;
+}
+
+.umko-eq-anchor {
+  display: block;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.umko-eqref,
+.umko-ref {
+  display: inline-block;
+  direction: ltr;
+  unicode-bidi: isolate;
+  color: var(--primary-text);
+  font-weight: 600;
+  text-decoration: none;
+  padding-inline: 0.15em;
+  border-radius: 4px;
+}
+
+.umko-eqref:hover,
+.umko-ref:hover {
+  text-decoration: underline;
+  background: var(--primary-soft);
+}
+
+.umko-eqref-missing {
+  display: inline-block;
+  direction: ltr;
+  unicode-bidi: isolate;
+  color: var(--destructive);
+  font-weight: 700;
+}
+
+/* Light-DOM <umko-tabs> Web Component (RTL-first, zero React hydration) */
+umko-tabs.umko-tabs {
+  display: block;
+  margin-block: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.umko-tabs-list {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  gap: 0.25rem;
+  padding: 0.45rem 0.6rem 0;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+}
+
+.umko-tab-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-reading);
+  font-size: 0.88rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.umko-tab-btn:hover {
+  color: var(--foreground);
+  background: color-mix(in oklch, var(--surface-hover) 70%, transparent);
+}
+
+.umko-tab-btn[aria-selected='true'] {
+  background: var(--surface);
+  color: var(--primary-text);
+  border-color: var(--border);
+  box-shadow: inset 0 -2px 0 0 var(--primary);
+}
+
+.umko-tab-panel {
+  padding: 1rem 1.15rem;
+}
+
+.umko-tab-panel[hidden] {
+  display: none;
+}
+
+.umko-tab-panel > :first-child {
+  margin-block-start: 0;
+}
+
+.umko-tab-panel > :last-child {
+  margin-block-end: 0;
+}
+
+/* Interactive UMKO Quiz Island (SSR KaTeX + CBM + 2-Attempt Nudge + Drill Mode) */
+.umko-quiz-host {
+  margin-block: 1.75rem;
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--primary);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.umko-quiz-card {
+  padding: 1.1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.umko-quiz-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.umko-quiz-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+  color: var(--primary-text);
+  font-size: 0.92rem;
+}
+
+.umko-quiz-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.umko-quiz-mode-btn,
+.umko-quiz-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  padding: 0.35rem 0.8rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--foreground);
+  font-family: var(--font-reading);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.umko-quiz-mode-btn:hover,
+.umko-quiz-action-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--primary);
+}
+
+.umko-quiz-mode-btn[aria-pressed='true'] {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-text);
+}
+
+.umko-quiz-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 32px;
+  padding: 0.2rem 0.65rem;
+  border-radius: 9999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.umko-quiz-timer.is-warning {
+  background: var(--warning-surface);
+  border-color: var(--warning);
+  color: var(--foreground);
+}
+
+.umko-quiz-prompt {
+  font-size: 0.98rem;
+  line-height: 1.9;
+  color: var(--foreground);
+}
+
+.umko-quiz-cbm {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+
+.umko-quiz-options {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.umko-quiz-cbm-label {
+  font-weight: 600;
+  color: var(--muted-foreground);
+  margin-inline-end: 0.25rem;
+}
+
+.umko-quiz-cbm-btn {
+  min-height: 44px;
+  padding: 0.25rem 0.75rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+  font-family: var(--font-reading);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.umko-quiz-cbm-btn[aria-pressed='true'] {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-text);
+}
+
+.umko-quiz-option {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.65rem 0.9rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  text-align: start;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+  font-family: var(--font-reading);
+  font-size: 0.94rem;
+  line-height: 1.75;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.umko-quiz-option:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--primary);
+}
+
+.umko-quiz-option:disabled {
+  cursor: default;
+}
+
+.umko-quiz-option.is-selected {
+  border-color: var(--primary);
+  background: color-mix(in oklch, var(--primary) 8%, var(--surface));
+}
+
+.umko-quiz-option.is-correct {
+  border-color: var(--success);
+  background: var(--success-surface);
+}
+
+.umko-quiz-option.is-wrong {
+  border-color: var(--danger);
+  background: var(--danger-surface);
+}
+
+.umko-quiz-option-index {
+  flex-shrink: 0;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-size: 0.8rem;
+  font-weight: 700;
+  margin-top: 0.15rem;
+}
+
+.umko-quiz-feedback {
+  padding: 0.8rem 1rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-size: 0.9rem;
+  line-height: 1.8;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.umko-quiz-feedback.is-nudge {
+  border-color: var(--warning);
+  background: var(--warning-surface);
+}
+
+.umko-quiz-feedback.is-correct {
+  border-color: var(--success);
+  background: var(--success-surface);
+}
+
+.umko-quiz-feedback.is-wrong {
+  border-color: var(--danger);
+  background: var(--danger-surface);
+}
+
+.umko-quiz-pitfall-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  align-self: flex-start;
+  padding: 0.2rem 0.65rem;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in oklch, var(--warning) 45%, var(--border));
+  background: var(--surface);
+  color: var(--primary-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.umko-quiz-pitfall-link:hover {
+  text-decoration: underline;
+  background: var(--surface-hover);
+}
+
+.umko-quiz-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.umko-quiz-error {
+  margin-block: 1.5rem;
+  padding: 0.9rem 1.1rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--danger);
+  background: var(--danger-surface);
+  color: var(--foreground);
+  font-size: 0.9rem;
+}
+
+
+/* ==========================================================================
+   UMKO v2.0 Containers, Structured Proofs, Split Panes, Quick-Checks & Inline
+   ========================================================================== */
+
+.umko-box {
+  --umko-accent: oklch(0.55 0.17 255);
+  --umko-bg: color-mix(in oklch, var(--umko-accent) 7%, var(--surface));
+  margin-block: 1.5rem;
+  padding: 1.05rem 1.25rem;
+  border: 1px solid color-mix(in oklch, var(--umko-accent) 26%, var(--border));
+  border-inline-start: 4px solid var(--umko-accent);
+  border-radius: var(--radius-lg);
+  background: var(--umko-bg);
+  scroll-margin-top: 5.5rem;
+}
+
+.umko-box-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+  color: var(--umko-accent);
+  margin-block-end: 0.55rem;
+  line-height: 1.5;
+}
+
+details.umko-box > summary.umko-box-title {
+  cursor: pointer;
+  margin-block-end: 0;
+  user-select: none;
+  min-height: 36px;
+  list-style: none;
+}
+
+details.umko-box > summary.umko-box-title::-webkit-details-marker {
+  display: none;
+}
+
+details.umko-box > summary.umko-box-title::after {
+  content: '';
+  margin-inline-start: auto;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m15 18-6-6 6-6'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m15 18-6-6 6-6'/%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  transition: transform 150ms ease;
+}
+
+details.umko-box[open] > summary.umko-box-title {
+  margin-block-end: 0.75rem;
+}
+
+details.umko-box[open] > summary.umko-box-title::after {
+  transform: rotate(-90deg);
+}
+
+.umko-box-body > :first-child {
+  margin-block-start: 0;
+}
+
+.umko-box-body > :last-child {
+  margin-block-end: 0;
+}
+
+/* Semantic OKLCH accents (light) */
+.umko-abstract {
+  --umko-accent: oklch(0.53 0.2 292);
+}
+.umko-definition {
+  --umko-accent: oklch(0.55 0.14 185);
+}
+.umko-axiom {
+  --umko-accent: oklch(0.54 0.14 215);
+}
+.umko-property {
+  --umko-accent: oklch(0.53 0.18 272);
+}
+.umko-theorem {
+  --umko-accent: oklch(0.5 0.19 260);
+}
+.umko-lemma,
+.umko-proposition {
+  --umko-accent: oklch(0.53 0.15 162);
+}
+.umko-corollary {
+  --umko-accent: oklch(0.51 0.19 275);
+}
+.umko-pitfall,
+.umko-warning,
+.umko-caution {
+  --umko-accent: oklch(0.62 0.17 65);
+}
+.umko-danger,
+.umko-failure,
+.umko-counterexample {
+  --umko-accent: oklch(0.56 0.21 24);
+}
+.umko-remark,
+.umko-quote,
+.umko-convention-note {
+  --umko-accent: oklch(0.52 0.04 255);
+}
+.umko-example {
+  --umko-accent: oklch(0.54 0.2 308);
+}
+.umko-algorithm {
+  --umko-accent: oklch(0.54 0.15 235);
+}
+.umko-solution,
+.umko-answer,
+.umko-success {
+  --umko-accent: oklch(0.52 0.16 155);
+}
+.umko-note,
+.umko-info {
+  --umko-accent: oklch(0.55 0.17 252);
+}
+.umko-tip,
+.umko-hint,
+.umko-important,
+.umko-question {
+  --umko-accent: oklch(0.6 0.17 50);
+}
+.umko-proof {
+  --umko-accent: oklch(0.5 0.06 258);
+}
+.umko-warrant {
+  --umko-accent: oklch(0.54 0.12 225);
+  margin-block: 0.85rem;
+  padding: 0.75rem 1rem;
+  font-size: 0.94em;
+}
+
+/* Semantic OKLCH accents (dark) */
+:root[data-theme='dark'] .umko-box {
+  --umko-bg: color-mix(in oklch, var(--umko-accent) 13%, var(--surface));
+  border-color: color-mix(in oklch, var(--umko-accent) 34%, var(--border));
+}
+:root[data-theme='dark'] .umko-abstract {
+  --umko-accent: oklch(0.75 0.16 292);
+}
+:root[data-theme='dark'] .umko-definition {
+  --umko-accent: oklch(0.78 0.13 185);
+}
+:root[data-theme='dark'] .umko-axiom {
+  --umko-accent: oklch(0.78 0.13 215);
+}
+:root[data-theme='dark'] .umko-property {
+  --umko-accent: oklch(0.77 0.14 272);
+}
+:root[data-theme='dark'] .umko-theorem {
+  --umko-accent: oklch(0.75 0.15 255);
+}
+:root[data-theme='dark'] .umko-lemma,
+:root[data-theme='dark'] .umko-proposition {
+  --umko-accent: oklch(0.77 0.14 162);
+}
+:root[data-theme='dark'] .umko-corollary {
+  --umko-accent: oklch(0.76 0.15 275);
+}
+:root[data-theme='dark'] .umko-pitfall,
+:root[data-theme='dark'] .umko-warning,
+:root[data-theme='dark'] .umko-caution {
+  --umko-accent: oklch(0.81 0.15 78);
+}
+:root[data-theme='dark'] .umko-danger,
+:root[data-theme='dark'] .umko-failure,
+:root[data-theme='dark'] .umko-counterexample {
+  --umko-accent: oklch(0.73 0.18 22);
+}
+:root[data-theme='dark'] .umko-remark,
+:root[data-theme='dark'] .umko-quote,
+:root[data-theme='dark'] .umko-convention-note {
+  --umko-accent: oklch(0.74 0.04 255);
+}
+:root[data-theme='dark'] .umko-example {
+  --umko-accent: oklch(0.76 0.17 308);
+}
+:root[data-theme='dark'] .umko-algorithm {
+  --umko-accent: oklch(0.78 0.14 235);
+}
+:root[data-theme='dark'] .umko-solution,
+:root[data-theme='dark'] .umko-answer,
+:root[data-theme='dark'] .umko-success {
+  --umko-accent: oklch(0.78 0.15 155);
+}
+:root[data-theme='dark'] .umko-note,
+:root[data-theme='dark'] .umko-info {
+  --umko-accent: oklch(0.75 0.15 252);
+}
+:root[data-theme='dark'] .umko-tip,
+:root[data-theme='dark'] .umko-hint,
+:root[data-theme='dark'] .umko-important,
+:root[data-theme='dark'] .umko-question {
+  --umko-accent: oklch(0.8 0.15 55);
+}
+:root[data-theme='dark'] .umko-proof {
+  --umko-accent: oklch(0.74 0.05 258);
+}
+:root[data-theme='dark'] .umko-warrant {
+  --umko-accent: oklch(0.77 0.12 225);
+}
+
+/* Structured Proof Steps */
+.umko-step {
+  margin-block: 0.9rem;
+  padding: 0.85rem 1.05rem;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid color-mix(in oklch, var(--primary) 65%, var(--border));
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.umko-step-distractor {
+  border-style: dashed;
+  border-inline-start-style: solid;
+  border-inline-start-color: oklch(0.62 0.17 65);
+  background: color-mix(in oklch, oklch(0.62 0.17 65) 5%, var(--surface));
+}
+
+.umko-step.umko-is-highlighted {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 24%, transparent);
+  background: color-mix(in oklch, var(--primary) 6%, var(--surface));
+}
+
+.umko-step-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.75rem;
+  margin-block-end: 0.5rem;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+.umko-step-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.umko-step-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.45rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--primary-text);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.umko-step-badge-proves {
+  border-color: color-mix(in oklch, var(--success) 45%, var(--border));
+  background: var(--success-surface);
+  color: var(--foreground);
+}
+
+.umko-step-body > :first-child {
+  margin-block-start: 0;
+}
+
+.umko-step-body > :last-child {
+  margin-block-end: 0;
+}
+
+/* Split Two-Column Layout */
+.umko-split {
+  display: grid;
+  grid-template-columns: minmax(0, var(--umko-split-left, 1fr)) minmax(0, var(--umko-split-right, 1fr));
+  gap: 1.25rem;
+  align-items: start;
+  margin-block: 1.5rem;
+}
+
+.umko-split[data-sticky='left'] > .umko-pane:first-child,
+.umko-split[data-sticky='start'] > .umko-pane:first-child,
+.umko-split[data-sticky='right'] > .umko-pane:last-child,
+.umko-split[data-sticky='end'] > .umko-pane:last-child {
+  position: sticky;
+  top: 5rem;
+}
+
+.umko-pane {
+  min-width: 0;
+}
+
+.umko-pane-title {
+  font-weight: 700;
+  margin-block-end: 0.5rem;
+  color: var(--foreground);
+}
+
+.umko-pane > :first-child {
+  margin-block-start: 0;
+}
+
+.umko-pane > :last-child {
+  margin-block-end: 0;
+}
+
+@media (max-width: 56rem) {
+  .umko-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .umko-split[data-sticky] > .umko-pane {
+    position: static;
+  }
+}
+
+/* Quick-Check Active Recall Card */
+.umko-quick-check {
+  margin-block: 1.5rem;
+  padding: 1rem 1.2rem;
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid oklch(0.56 0.16 245);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.umko-quick-check.is-correct {
+  border-inline-start-color: var(--success);
+}
+
+.umko-quick-check.is-wrong {
+  border-inline-start-color: var(--danger);
+}
+
+.umko-qc-prompt {
+  font-weight: 700;
+  color: var(--foreground);
+  line-height: 1.75;
+}
+
+.umko-qc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.umko-qc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0.35rem 0.95rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--foreground);
+  font-family: var(--font-reading);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.umko-qc-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--primary);
+}
+
+.umko-qc-btn.is-correct {
+  background: var(--success-surface);
+  border-color: var(--success);
+}
+
+.umko-qc-btn.is-wrong {
+  background: var(--danger-surface);
+  border-color: var(--danger);
+}
+
+.umko-qc-feedback {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+.umko-qc-feedback[hidden],
+.umko-qc-body[hidden] {
+  display: none;
+}
+
+.umko-qc-body {
+  padding-top: 0.65rem;
+  border-top: 1px dashed var(--border);
+  font-size: 0.94em;
+}
+
+.umko-qc-body > :first-child {
+  margin-block-start: 0;
+}
+
+.umko-qc-body > :last-child {
+  margin-block-end: 0;
+}
+
+/* Inline UMKO Directives (:hyp, :goal, :cloze, :sidenote, :param) */
+.umko-hyp,
+.umko-goal {
+  padding: 0.05em 0.28em;
+  border-radius: 4px;
+  cursor: pointer;
+  scroll-margin-top: 6rem;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.umko-hyp {
+  background: color-mix(in oklch, oklch(0.6 0.16 250) 14%, transparent);
+  border-bottom: 1.5px dashed oklch(0.55 0.16 250);
+}
+
+.umko-goal {
+  background: color-mix(in oklch, oklch(0.6 0.16 155) 14%, transparent);
+  border-bottom: 1.5px solid oklch(0.54 0.16 155);
+}
+
+.umko-hyp.umko-is-highlighted,
+.umko-goal.umko-is-highlighted {
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 35%, transparent);
+  background: color-mix(in oklch, var(--primary) 20%, transparent);
+}
+
+:root[data-theme='dark'] .umko-hyp {
+  background: color-mix(in oklch, oklch(0.75 0.15 250) 18%, transparent);
+  border-bottom-color: oklch(0.75 0.15 250);
+}
+
+:root[data-theme='dark'] .umko-goal {
+  background: color-mix(in oklch, oklch(0.76 0.15 155) 18%, transparent);
+  border-bottom-color: oklch(0.76 0.15 155);
+}
+
+/* Active-Recall Cloze (blurred until clicked) */
+.umko-cloze {
+  display: inline-flex;
+  align-items: baseline;
+  padding: 0.05em 0.42em;
+  margin-inline: 0.12em;
+  border: 1px dashed color-mix(in oklch, var(--primary) 55%, var(--border));
+  border-radius: 6px;
+  background: color-mix(in oklch, var(--primary) 9%, var(--surface));
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  vertical-align: baseline;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.umko-cloze:hover {
+  border-color: var(--primary);
+  background: color-mix(in oklch, var(--primary) 15%, var(--surface));
+}
+
+.umko-cloze-text {
+  filter: blur(5.5px);
+  user-select: none;
+  transition: filter 160ms ease;
+}
+
+.umko-cloze.is-revealed .umko-cloze-text,
+.umko-cloze[aria-pressed='true'] .umko-cloze-text {
+  filter: none;
+  user-select: auto;
+}
+
+.umko-cloze.is-revealed,
+.umko-cloze[aria-pressed='true'] {
+  border-style: solid;
+  border-color: color-mix(in oklch, var(--success) 55%, var(--border));
+  background: var(--success-surface);
+}
+
+/* Sidenote Toggle */
+.umko-sidenote-wrap {
+  position: relative;
+  display: inline;
+}
+
+.umko-sidenote-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35em;
+  height: 1.35em;
+  padding: 0 0.25em;
+  margin-inline: 0.15em;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--surface-subtle);
+  color: var(--primary-text);
+  font-size: 0.78em;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: super;
+  cursor: pointer;
+}
+
+.umko-sidenote-toggle:hover,
+.umko-sidenote-toggle[aria-expanded='true'] {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+
+.umko-sidenote {
+  display: none;
+  margin-inline: 0.35em;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  font-size: 0.86em;
+  line-height: 1.7;
+}
+
+.umko-sidenote-wrap.is-open > .umko-sidenote {
+  display: inline-block;
+}
+
+/* GeoGebra Parameter Trigger Button */
+.umko-param-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  padding: 0.08em 0.55em;
+  margin-inline: 0.1em;
+  border: 1px solid color-mix(in oklch, var(--primary) 45%, var(--border));
+  border-radius: 9999px;
+  background: color-mix(in oklch, var(--primary) 9%, var(--surface));
+  color: var(--primary-text);
+  font-family: var(--font-reading);
+  font-size: 0.9em;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.umko-param-btn:hover,
+.umko-param-btn.is-active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
 }

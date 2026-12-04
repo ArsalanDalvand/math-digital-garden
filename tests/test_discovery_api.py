@@ -127,6 +127,205 @@ def test_discovery_and_indexing_helpers_red_gate():
     assert "فضای برداری" in snippet
 
 
+def test_build_note_lookup_indexes_frontmatter_slug_ipynb_and_inline_edges():
+    from backend.app.discovery import build_books_catalogue, build_sitemap_from_rows
+    from backend.app.note_indexing import build_note_lookup
+
+    id_a, id_b = uuid4(), uuid4()
+    rows = [
+        SimpleNamespace(
+            id=id_a,
+            slug="alg-hash-001",
+            title="قضیه هاینه-بورل",
+            book_slug="custom-book",
+            chapter_slug="01-ch",
+            relative_path="custom-book/01-ch/nb-lab.ipynb",
+            current_hash="aaa",
+            frontmatter={
+                "uid": "MK-HB99",
+                "slug": "heine-borel-canonical",
+                "title_fa": "قضیه هاینه-بورل",
+                "tags": [],
+            },
+            render_meta={"nav": {"book_title": "کتاب سفارشی", "is_entry": True}},
+        ),
+        SimpleNamespace(
+            id=id_b,
+            slug="alg-hash-002",
+            title="مثال نقض",
+            book_slug="custom-book",
+            chapter_slug="01-ch",
+            relative_path="custom-book/01-ch/ce.md",
+            current_hash="bbb",
+            frontmatter={"uid": "MK-CE99", "tags": []},
+            render_meta={"nav": {"book_title": "کتاب سفارشی", "is_entry": False}},
+        ),
+    ]
+    lookup = build_note_lookup(rows)
+    assert lookup("heine-borel-canonical") == "alg-hash-001"
+    assert lookup("MK-HB99") == "alg-hash-001"
+    assert lookup("01-ch/nb-lab") == "alg-hash-001"
+
+    edges = [
+        SimpleNamespace(
+            source_note_id=id_b,
+            target_note_id=id_a,
+            relation_type="rel_refutes",
+            edge_source="inline",
+        )
+    ]
+    sitemap = build_sitemap_from_rows(rows, edges)
+    assert sitemap["notes/alg-hash-002"]["rels"]["notes/alg-hash-001"] == ["rel_refutes"]
+
+    books = build_books_catalogue(rows)["books"][0]
+    assert books["title"] == "کتاب سفارشی"
+    assert books["entry_slug"] == "alg-hash-001"
+
+
+def test_bilingual_note_lookup_and_books_catalogue():
+    from backend.app.discovery import build_books_catalogue, build_sitemap_from_rows
+    from backend.app.note_indexing import build_note_lookup
+
+    id_fa_ov, id_en_ov = uuid4(), uuid4()
+    id_fa_thm, id_en_thm = uuid4(), uuid4()
+    rows = [
+        SimpleNamespace(
+            id=id_fa_ov,
+            slug="overview",
+            title="نقشهٔ راه دوره",
+            book_slug="foundations-to-topology",
+            chapter_slug="overview",
+            relative_path="foundations-to-topology/overview.md",
+            current_hash="fa1",
+            frontmatter={
+                "uid": "MK-V7QF7D",
+                "slug": "overview",
+                "lang": "fa",
+                "kind": "collection",
+                "title_fa": "نقشهٔ راه دوره",
+                "title_en": "Course Overview",
+                "slogan_fa": "مسیر خودبسنده",
+                "slogan_en": "Self-contained curriculum",
+                "tags": [],
+            },
+            render_meta={
+                "lang": "fa",
+                "canonical_slug": "overview",
+                "peer_slug": "overview--en",
+                "nav": {"book_title": "از منطق و برهان تا توپولوژی متری", "is_entry": True},
+            },
+        ),
+        SimpleNamespace(
+            id=id_en_ov,
+            slug="overview--en",
+            title="Course Overview",
+            book_slug="foundations-to-topology-en",
+            chapter_slug="overview",
+            relative_path="foundations-to-topology-en/overview.md",
+            current_hash="en1",
+            frontmatter={
+                "uid": "MK-V7QF7D",
+                "slug": "overview",
+                "lang": "en",
+                "kind": "collection",
+                "title_fa": "نقشهٔ راه دوره",
+                "title_en": "Course Overview",
+                "slogan_fa": "مسیر خودبسنده",
+                "slogan_en": "Self-contained curriculum",
+                "tags": [],
+            },
+            render_meta={
+                "lang": "en",
+                "canonical_slug": "overview",
+                "peer_slug": "overview",
+                "nav": {"book_title": "", "is_entry": True},
+            },
+        ),
+        SimpleNamespace(
+            id=id_fa_thm,
+            slug="ch08-rudin-basic-topology-handout",
+            title="درسنامهٔ فصل ۸",
+            book_slug="foundations-to-topology",
+            chapter_slug="ch08-rudin-basic-topology",
+            relative_path="foundations-to-topology/ch08-rudin-basic-topology/ch08-rudin-basic-topology-handout.md",
+            current_hash="fa2",
+            frontmatter={
+                "uid": "MK-CH08",
+                "slug": "ch08-rudin-basic-topology-handout",
+                "lang": "fa",
+                "kind": "collection",
+                "tags": [],
+            },
+            render_meta={"lang": "fa", "nav": {"is_entry": False}},
+        ),
+        SimpleNamespace(
+            id=id_en_thm,
+            slug="ch08-rudin-basic-topology-handout--en",
+            title="Chapter 8 Handout",
+            book_slug="foundations-to-topology-en",
+            chapter_slug="ch08-rudin-basic-topology",
+            relative_path="foundations-to-topology-en/ch08-rudin-basic-topology/ch08-rudin-basic-topology-handout.md",
+            current_hash="en2",
+            frontmatter={
+                "uid": "MK-CH08",
+                "slug": "ch08-rudin-basic-topology-handout",
+                "lang": "en",
+                "kind": "collection",
+                "tags": [],
+            },
+            render_meta={"lang": "en", "nav": {"is_entry": False}},
+        ),
+    ]
+
+    lookup_default = build_note_lookup(rows)
+    lookup_fa = build_note_lookup(rows, preferred_lang="fa")
+    lookup_en = build_note_lookup(rows, preferred_lang="en")
+
+    # Default & FA resolvers never let '--en' overwrite canonical FA slugs/UIDs
+    assert lookup_default("overview") == "overview"
+    assert lookup_default("MK-V7QF7D") == "overview"
+    assert lookup_default("overview--en") == "overview--en"
+    assert lookup_fa("ch08-rudin-basic-topology-handout") == "ch08-rudin-basic-topology-handout"
+    assert lookup_fa("MK-CH08") == "ch08-rudin-basic-topology-handout"
+
+    # EN resolver prefers '--en' peers for slugs and UIDs
+    assert lookup_en("overview") == "overview--en"
+    assert lookup_en("MK-V7QF7D") == "overview--en"
+    assert lookup_en("ch08-rudin-basic-topology-handout") == "ch08-rudin-basic-topology-handout--en"
+    assert lookup_en("MK-CH08") == "ch08-rudin-basic-topology-handout--en"
+
+    # Catalogue produces clean separate FA and EN book cards with localized highlights
+    catalogue = build_books_catalogue(rows)
+    assert catalogue["total_notes"] == 4
+    by_book = {b["book_slug"]: b for b in catalogue["books"]}
+    assert set(by_book) == {"foundations-to-topology", "foundations-to-topology-en"}
+
+    fa_book = by_book["foundations-to-topology"]
+    assert fa_book["lang"] == "fa"
+    assert fa_book["title"] == "از منطق و برهان تا توپولوژی متری"
+    assert fa_book["entry_slug"] == "overview"
+    assert [h["slug"] for h in fa_book["highlights"]] == [
+        "overview",
+        "ch08-rudin-basic-topology-handout",
+    ]
+
+    en_book = by_book["foundations-to-topology-en"]
+    assert en_book["lang"] == "en"
+    assert en_book["title"] == "Foundations to Metric Topology (English)"
+    assert en_book["entry_slug"] == "overview--en"
+    assert [h["slug"] for h in en_book["highlights"]] == [
+        "overview--en",
+        "ch08-rudin-basic-topology-handout--en",
+    ]
+
+    # Sitemap surfaces localized slogan and lang
+    sitemap = build_sitemap_from_rows(rows, [])
+    assert sitemap["notes/overview"]["lang"] == "fa"
+    assert sitemap["notes/overview"]["slogan"] == "مسیر خودبسنده"
+    assert sitemap["notes/overview--en"]["lang"] == "en"
+    assert sitemap["notes/overview--en"]["slogan"] == "Self-contained curriculum"
+
+
 async def test_discovery_endpoints_validate_and_protect_db_errors():
     class BrokenSession:
         async def execute(self, *args, **kwargs):

@@ -1,31 +1,47 @@
-import { parseExcalidraw } from './excalidraw.mjs';
-import { parseFrontmatter, rehypeHeadingIds } from '@astrojs/markdown-remark';
+import { parseFrontmatter } from '@astrojs/markdown-remark';
+import { LRUCache } from 'lru-cache';
+import rehypeParse from 'rehype-parse';
+import rehypeStringify from 'rehype-stringify';
 import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
-import { sanitizeUri } from 'micromark-util-sanitize-uri';
-import remarkParse from 'remark-parse';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
-import remarkCallout from '@r4ai/remark-callout';
-import remarkWikiLink from 'remark-wiki-link';
-import remarkRehype from 'remark-rehype';
-import rehypeKatex from 'rehype-katex';
-import rehypeStringify from 'rehype-stringify';
-import { LRUCache } from 'lru-cache';
-import { parseGeoGebra, resolveVaultImage } from './obsidian-plugins.mjs';
-import { findAndReplace } from 'mdast-util-find-and-replace';
-import rehypeParse from 'rehype-parse';
-import { getVaultAssets } from './vault-assets.mjs';
-import { UMKO_RELATIONS } from './umko.mjs';
-import { sanitizeRawHtml } from './html-sanitize.mjs';
+import { parseExcalidraw } from './excalidraw.mjs';
 import {
   extractNotebookMeta,
   isJupyterNotebook,
   parseJupyterNotebook,
   renderJupyterNotebook,
 } from './jupyter.mjs';
+import {
+  bodyStartsWithH1,
+  escapePipesInTableWikilinks,
+  runUmkoPipeline,
+  stripObsidianComments,
+} from './pipeline/index.mjs';
+import {
+  detectNoteLang,
+  extractNotePaths,
+  isMediaEmbed,
+  localizedNoteTitle,
+  normalizeLookup,
+  noteHref,
+  parseTypedWikilinkAttrs,
+  parseWikilinkInner,
+  resolveNotePeerSlug,
+  resolveTargetCandidates,
+  stripWikiBrackets,
+} from './pipeline/wikilink-utils.mjs';
+import { UMKO_RELATIONS } from './umko.mjs';
+import { getVaultAssets } from './vault-assets.mjs';
 
-export const RENDERER_VERSION = 'v5-ipynb-support';
+export const RENDERER_VERSION = 'v7-umko-bilingual';
+export {
+  bodyStartsWithH1,
+  detectNoteLang,
+  escapePipesInTableWikilinks,
+  localizedNoteTitle,
+  noteHref,
+  resolveNotePeerSlug,
+};
 
 /**
  * @typedef {{
@@ -36,12 +52,17 @@ export const RENDERER_VERSION = 'v5-ipynb-support';
  *   book_slug?: string;
  *   chapter_slug?: string;
  *   relative_path?: string;
+ *   render_meta?: Record<string, any>;
  * }} Note
  */
 
 /**
  * @typedef {Note & {
  *   uid: string;
+ *   fm_slug: string;
+ *   lang: 'fa' | 'en';
+ *   canonical_slug: string;
+ *   peer_slug: string;
  *   kind: string;
  *   subtype: string;
  *   status: string;
@@ -54,15 +75,18 @@ export const RENDERER_VERSION = 'v5-ipynb-support';
  *   msc_secondary: string[];
  *   tracks: string[];
  *   theory_scope: string;
+ *   resolvedTheoryScope: { slug: string; title: string } | null;
  *   level: string;
  *   bloom_cognitive: string;
  *   bloom_knowledge: string;
  *   dok: number | undefined;
  *   sources: string[];
  *   authors: string[];
+ *   instructor: string[];
  *   created: string;
  *   updated: string;
  *   superseded_by: string;
+ *   resolvedSupersededBy: { slug: string; title: string } | null;
  *   tags: string[];
  *   aliases: string[];
  *   order: number;
@@ -81,6 +105,7 @@ export const RENDERER_VERSION = 'v5-ipynb-support';
  *   referencePreviews: Record<string, string>;
  *   blocks: string[];
  *   headings: import('astro').MarkdownHeading[];
+ *   hasLeadingH1?: boolean;
  * }} RenderedNote
  */
 
@@ -93,7 +118,8 @@ export const RENDERER_VERSION = 'v5-ipynb-support';
  *   version: string;
  *   headings: Map<string, import('astro').MarkdownHeading[]>;
  *   blocks: Map<string, string[]>;
- *   rawLinksBySlug: Map<string, Array<{ cleanTarget: string; anchor: string; isEmbed: boolean }>>;
+ *   elementIds: Map<string, string[]>;
+ *   rawLinksBySlug: Map<string, Array<{ cleanTarget: string; anchor: string; isEmbed: boolean; rel?: string; attrs?: Record<string, string> }>>;
  * }} KnowledgeIndex
  */
 
@@ -118,114 +144,30 @@ function noteHash(note) {
     : fastHash(note.current_content || '');
 }
 
-/** @param {string} content */
-function stripObsidianComments(content) {
-  const parts = content.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)/g);
-  return parts.map((part, i) => {
-    if (i % 2 === 1) return part;
-    return part.replace(/%%[\s\S]*?%%/g, '');
-  }).join('');
-}
-
-const GFM_TABLE_DELIM_RE = /^\s*(?:>\s*)?\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{0,}:?\s*$/;
-
-/**
- * Escape unescaped `|` inside `[[target|alias]]` wikilinks appearing inside GFM table
- * blocks so `remark-gfm` does not split the cell before `remark-wiki-link` parses them.
- * Raw Markdown in storage/editor stays untouched; only render-time text is adapted.
- * @param {string} content
- * @returns {string}
- */
-export function escapePipesInTableWikilinks(content) {
-  if (!content || !content.includes('[[')) return content;
-  const parts = content.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g);
-  return parts
-    .map((part, index) => {
-      if (index % 2 === 1 || !part.includes('[[')) return part;
-      return part
-        .split(/(\r?\n\s*\r?\n)/)
-        .map((block, bIdx) => {
-          if (bIdx % 2 === 1 || !block.includes('[[')) return block;
-          const lines = block.split('\n');
-          if (!lines.some((line) => GFM_TABLE_DELIM_RE.test(line))) return block;
-          return lines
-            .map((line) => {
-              if (!line.includes('[[') || !line.includes('|')) return line;
-              const lineParts = line.split(/(`[^`\n]+`)/g);
-              return lineParts
-                .map((lp, lIdx) => {
-                  if (lIdx % 2 === 1 || !lp.includes('[[')) return lp;
-                  return lp.replace(/(!?\[\[[^\]\n]+\]\])/g, (wiki) =>
-                    wiki.replace(/(?<!\\)\|/g, '\\|')
-                  );
-                })
-                .join('');
-            })
-            .join('\n');
-        })
-        .join('');
-    })
-    .join('');
-}
-
-const wikiParser = unified().use(remarkParse).use(remarkWikiLink, { aliasDivider: '|' });
 const htmlParser = unified().use(rehypeParse, { fragment: true });
 const htmlStringifier = unified().use(rehypeStringify, { allowDangerousHtml: true });
 
 /** @param {unknown} value */
-const strings = (value) => Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [];
-/** @param {string} value */
-const normalize = (value) => value.trim().normalize('NFC').toLocaleLowerCase('fa');
-/** @param {string} slug */
-export const noteHref = (slug) => `/notes/${encodeURIComponent(slug)}`;
+const strings = (value) =>
+  Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [];
 
-/** @param {Note} note */
-function extractNotePaths(note) {
-  if (!note.relative_path) return [];
-  const base = note.relative_path.split('/').pop() ?? '';
-  return [
-    note.relative_path.replace(/\.(md|ipynb)$/, ''),
-    note.relative_path.replace(/^[^/]+\//, '').replace(/\.(md|ipynb)$/, ''),
-    base.replace(/\.(md|ipynb)$/, ''),
-  ].filter(Boolean);
-}
-
-/** @param {string} cleanTarget @param {Map<string,string[]>} names @param {Map<string, Note> | Note[]} metadata */
-function resolveTargetCandidates(cleanTarget, names, metadata) {
-  const key = normalize(cleanTarget.replace(/\.excalidraw\.md$/, '.excalidraw'));
-  let candidates = names.get(key) ?? [];
-  if (!candidates.length && cleanTarget.includes('/')) {
-    const stem = cleanTarget.split('/').pop()?.trim() ?? '';
-    candidates = names.get(normalize(stem.replace(/\.excalidraw\.md$/, '.excalidraw'))) ?? [];
+/** @param {unknown} value @returns {string[]} */
+const stringOrList = (value) => {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed ? [trimmed] : [];
   }
-  if (candidates.length > 1 && cleanTarget.includes('/')) {
-    const normalizedTarget = normalize(cleanTarget);
-    const exact = candidates.filter((slug) => {
-      const n = metadata instanceof Map ? metadata.get(slug) : metadata.find((m) => m.slug === slug);
-      return n && normalize(n.relative_path || '').includes(normalizedTarget);
-    });
-    if (exact.length === 1) candidates = exact;
-  }
-  return candidates;
-}
-
-/** @param {string} cleanTarget */
-function isMediaEmbed(cleanTarget) {
-  return (
-    cleanTarget.endsWith('.pdf') ||
-    /\.(mp3|wav|ogg|m4a)$/i.test(cleanTarget) ||
-    /\.(mp4|webm|ogv)$/i.test(cleanTarget) ||
-    cleanTarget.endsWith('.canvas') ||
-    Boolean(resolveVaultImage(cleanTarget, getVaultAssets()))
-  );
-}
+  return strings(value)
+    .map((s) => s.trim())
+    .filter(Boolean);
+};
 
 /** @param {string} raw */
 function extractRawWikiLinks(raw) {
   if (isJupyterNotebook(raw)) {
     const nb = parseJupyterNotebook(raw);
     if (!nb) return [];
-    /** @type {Array<{ cleanTarget: string; anchor: string; isEmbed: boolean }>} */
+    /** @type {Array<{ cleanTarget: string; anchor: string; isEmbed: boolean; rel?: string; attrs?: Record<string, string> }>} */
     const allLinks = [];
     for (const cell of nb.cells) {
       if (cell.cell_type === 'markdown' && cell.source) {
@@ -238,25 +180,26 @@ function extractRawWikiLinks(raw) {
   const parts = body.split(
     /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|\$\$[\s\S]*?\$\$|(?<!\\)\$[^\n$]+?(?<!\\)\$)/g
   );
-  /** @type {Array<{ cleanTarget: string; anchor: string; isEmbed: boolean }>} */
+  /** @type {Array<{ cleanTarget: string; anchor: string; isEmbed: boolean; rel?: string; attrs?: Record<string, string> }>} */
   const links = [];
   for (let i = 0; i < parts.length; i += 2) {
     const chunk = parts[i];
     if (!chunk) continue;
-    const regex = /(!?)\[\[([^\]\n]+)\]\]/g;
+    const regex = /(!?)\[\[([^\]\n]+)\]\](?:\{([^}\n]+)\})?/g;
     /** @type {RegExpExecArray | null} */
     let match;
     while ((match = regex.exec(chunk)) !== null) {
       const isEmbed = match[1] === '!';
-      const beforePipe = match[2].split('|')[0] ?? '';
-      const hashIdx = beforePipe.indexOf('#');
-      const targetPart = hashIdx >= 0 ? beforePipe.slice(0, hashIdx) : beforePipe;
-      const rawAnchor = hashIdx >= 0 ? beforePipe.slice(hashIdx + 1) : '';
-      const anchor = rawAnchor ? rawAnchor.replace(/[\s\\]+$/, '').trim() : '';
-      const cleanTarget = targetPart.replace(/[\s\\\/]+$/, '').trim().replace(/\.(md|ipynb)$/, '');
+      const { cleanTarget, anchor } = parseWikilinkInner(match[2]);
       if (!cleanTarget) continue;
       if (isEmbed && isMediaEmbed(cleanTarget)) continue;
-      links.push({ cleanTarget, anchor, isEmbed });
+      const { rel, attrs } = parseTypedWikilinkAttrs(match[3] || '');
+      links.push({
+        cleanTarget,
+        anchor,
+        isEmbed,
+        ...(rel ? { rel, attrs } : {}),
+      });
     }
   }
   return links;
@@ -267,40 +210,97 @@ function parseIndexedMeta(note) {
   const isNb = isJupyterNotebook(note.current_content);
   const nbMeta = isNb ? extractNotebookMeta(note.current_content) : null;
   const frontmatter = isNb
-    ? nbMeta?.frontmatter ?? {}
+    ? (nbMeta?.frontmatter ?? {})
     : parseFrontmatter(note.current_content).frontmatter;
-  const parsedTags = isNb ? nbMeta?.tags ?? [] : strings(frontmatter.tags);
+  const parsedTags = isNb ? (nbMeta?.tags ?? []) : strings(frontmatter.tags);
   /** @type {Record<string, string[]>} */
   const relations = {};
   for (const [k, v] of Object.entries(frontmatter)) {
     if (k.startsWith('rel_') && Array.isArray(v)) {
-      relations[k] = v.map(String).map((s) => s.replace(/^\[\[(.*)\]\]$/, '$1').split('|')[0].trim()).filter(Boolean);
+      relations[k] = v
+        .map(String)
+        .map((s) => stripWikiBrackets(s))
+        .filter(Boolean);
     }
   }
+  const fmSlug = typeof frontmatter.slug === 'string' ? frontmatter.slug.trim() : '';
+  const lang = detectNoteLang({
+    slug: note.slug,
+    lang: typeof frontmatter.lang === 'string' ? frontmatter.lang : undefined,
+    render_meta: note.render_meta,
+  });
+  const canonicalSlug =
+    typeof note.render_meta?.canonical_slug === 'string' && note.render_meta.canonical_slug.trim()
+      ? note.render_meta.canonical_slug.trim()
+      : fmSlug || note.slug;
+  const peerSlug =
+    typeof note.render_meta?.peer_slug === 'string' ? note.render_meta.peer_slug.trim() : '';
+  const titleFa =
+    typeof frontmatter.title_fa === 'string'
+      ? frontmatter.title_fa
+      : typeof note.render_meta?.title_fa === 'string'
+        ? note.render_meta.title_fa
+        : lang === 'en'
+          ? ''
+          : note.title;
+  const titleEn =
+    typeof frontmatter.title_en === 'string'
+      ? frontmatter.title_en
+      : typeof note.render_meta?.title_en === 'string'
+        ? note.render_meta.title_en
+        : lang === 'en'
+          ? note.title
+          : '';
+  const sloganFa =
+    typeof frontmatter.slogan_fa === 'string'
+      ? frontmatter.slogan_fa
+      : typeof note.render_meta?.slogan_fa === 'string'
+        ? note.render_meta.slogan_fa
+        : '';
+  const sloganEn =
+    typeof frontmatter.slogan_en === 'string'
+      ? frontmatter.slogan_en
+      : typeof note.render_meta?.slogan_en === 'string'
+        ? note.render_meta.slogan_en
+        : '';
+
   return {
     ...note,
-    uid: typeof frontmatter.uid === 'string' ? frontmatter.uid : '',
+    uid: typeof frontmatter.uid === 'string' ? frontmatter.uid.trim() : '',
+    fm_slug: fmSlug,
+    lang,
+    canonical_slug: canonicalSlug,
+    peer_slug: peerSlug,
     kind: typeof frontmatter.kind === 'string' ? frontmatter.kind : '',
     subtype: typeof frontmatter.subtype === 'string' ? frontmatter.subtype : '',
     status: typeof frontmatter.status === 'string' ? frontmatter.status : 'canonical',
-    schema_version: typeof frontmatter.schema_version === 'string' ? frontmatter.schema_version : '',
-    title_fa: typeof frontmatter.title_fa === 'string' ? frontmatter.title_fa : note.title,
-    title_en: typeof frontmatter.title_en === 'string' ? frontmatter.title_en : '',
-    slogan_fa: typeof frontmatter.slogan_fa === 'string' ? frontmatter.slogan_fa : '',
-    slogan_en: typeof frontmatter.slogan_en === 'string' ? frontmatter.slogan_en : '',
+    schema_version:
+      typeof frontmatter.schema_version === 'string' ? frontmatter.schema_version : '',
+    title_fa: titleFa,
+    title_en: titleEn,
+    slogan_fa: sloganFa,
+    slogan_en: sloganEn,
     msc_primary: typeof frontmatter.msc_primary === 'string' ? frontmatter.msc_primary : '',
     msc_secondary: strings(frontmatter.msc_secondary),
     tracks: strings(frontmatter.tracks),
     theory_scope: typeof frontmatter.theory_scope === 'string' ? frontmatter.theory_scope : '',
+    resolvedTheoryScope: null,
     level: typeof frontmatter.level === 'string' ? frontmatter.level : '',
-    bloom_cognitive: typeof frontmatter.bloom_cognitive === 'string' ? frontmatter.bloom_cognitive : '',
-    bloom_knowledge: typeof frontmatter.bloom_knowledge === 'string' ? frontmatter.bloom_knowledge : '',
+    bloom_cognitive:
+      typeof frontmatter.bloom_cognitive === 'string' ? frontmatter.bloom_cognitive : '',
+    bloom_knowledge:
+      typeof frontmatter.bloom_knowledge === 'string' ? frontmatter.bloom_knowledge : '',
     dok: typeof frontmatter.dok === 'number' ? frontmatter.dok : undefined,
     sources: strings(frontmatter.sources),
     authors: strings(frontmatter.authors),
+    instructor: stringOrList(frontmatter.instructor),
     created: typeof frontmatter.created === 'string' ? frontmatter.created : '',
     updated: typeof frontmatter.updated === 'string' ? frontmatter.updated : '',
-    superseded_by: typeof frontmatter.superseded_by === 'string' ? frontmatter.superseded_by.replace(/^\[\[(.*)\]\]$/, '$1').trim() : '',
+    superseded_by:
+      typeof frontmatter.superseded_by === 'string'
+        ? stripWikiBrackets(frontmatter.superseded_by)
+        : '',
+    resolvedSupersededBy: null,
     tags: parsedTags,
     aliases: strings(frontmatter.aliases),
     order: Number(frontmatter.sidebar?.order) || 0,
@@ -313,13 +313,40 @@ function parseIndexedMeta(note) {
 }
 
 /**
+ * @param {Map<string, string[]>} names
+ * @param {string} keyRaw
+ * @param {string} slug
+ * @param {boolean} [exactOverride]
+ */
+function registerLookupName(names, keyRaw, slug, exactOverride = false) {
+  if (!keyRaw) return;
+  const key = normalizeLookup(keyRaw);
+  if (!key) return;
+  if (exactOverride) {
+    names.set(key, [slug]);
+    return;
+  }
+  const list = names.get(key);
+  if (list) {
+    if (!list.includes(slug)) list.push(slug);
+  } else {
+    names.set(key, [slug]);
+  }
+}
+
+/**
  * @param {string} raw
  * @param {Map<string,string[]>} [names]
  * @param {Map<string,import('astro').MarkdownHeading[]>} [headings]
  * @param {boolean} [math]
  * @param {Map<string,string[]>} [blocks]
  * @param {Map<string, Note> | Note[]} [metadata]
- * @param {{ linkResolver?: ((target: string) => string | null) | null; allowNotebook?: boolean }} [options]
+ * @param {{
+ *   linkResolver?: ((target: string) => string | null) | null;
+ *   allowNotebook?: boolean;
+ *   noteLang?: 'fa' | 'en' | '';
+ *   elementIds?: Map<string, string[]>;
+ * }} [options]
  */
 async function render(
   raw,
@@ -337,8 +364,14 @@ async function render(
         allowNotebook: false,
       })
     );
-    if (renderedNotebook) return renderedNotebook;
+    if (renderedNotebook) {
+      return {
+        ...renderedNotebook,
+        hasLeadingH1: false,
+      };
+    }
   }
+
   const vaultAssets = getVaultAssets();
   if (parseFrontmatter(raw).frontmatter['excalidraw-plugin'] || raw.trimStart().startsWith('{')) {
     try {
@@ -347,12 +380,14 @@ async function render(
         /** @type {import('hast').Root} */
         const tree = {
           type: 'root',
-          children: [{
-            type: 'element',
-            tagName: 'figure',
-            properties: { 'data-excalidraw': JSON.stringify(scene) },
-            children: [{ type: 'text', value: 'در حال نمایش نقاشی…' }],
-          }],
+          children: [
+            {
+              type: 'element',
+              tagName: 'figure',
+              properties: { 'data-excalidraw': JSON.stringify(scene) },
+              children: [{ type: 'text', value: 'در حال نمایش نقاشی…' }],
+            },
+          ],
         };
         const html = htmlStringifier.stringify(tree);
         return {
@@ -362,338 +397,24 @@ async function render(
           blocks: /** @type {string[]} */ ([]),
           headings: /** @type {import('astro').MarkdownHeading[]} */ ([]),
           outgoing: /** @type {string[]} */ ([]),
+          hasLeadingH1: false,
         };
       }
-    } catch { /* Invalid scenes remain readable Markdown; raw source is never changed. */ }
-  }
-  /** @type {string[]} */
-  const outgoing = [];
-  /** @type {Record<string,string>} */
-  const referencePreviews = Object.create(null);
-  /** @type {string[]} */
-  const blockIds = [];
-  const processor = unified().use(remarkParse).use(remarkGfm).use(remarkMath).use(remarkCallout)
-    .use(() => (/** @type {any} */ tree, /** @type {any} */ file) => {
-      const source = String(file);
-      visit(tree, 'paragraph', (node, index, parent) => {
-        if (!parent || index === undefined) return;
-        const parts = [];
-        let children = [];
-        for (const child of node.children) {
-          const spelling = source.slice(child.position?.start.offset, child.position?.end.offset);
-          if (child.type === 'inlineMath' && spelling.startsWith('$$') && spelling.endsWith('$$')) {
-            if (children.length) { parts.push({ type: 'paragraph', children }); children = []; }
-            parts.push({
-              type: 'math',
-              value: child.value,
-              data: { hName: 'div', hProperties: { className: ['math', 'math-display'] }, hChildren: [{ type: 'text', value: child.value }] },
-            });
-          } else children.push(child);
-        }
-        if (parts.length) {
-          if (children.length) parts.push({ type: 'paragraph', children });
-          parent.children.splice(index, 1, ...parts);
-          return index + parts.length;
-        }
-      });
-    })
-    .use(remarkWikiLink, { aliasDivider: '|' })
-    .use(() => (/** @type {import('mdast').Root} */ tree) => {
-      findAndReplace(tree, [
-        [/!\[\[([^\]\n]+)\]\]/g, (_match, value) => {
-          const parsed = wikiParser.parse('[[' + value + ']]');
-          const paragraph = parsed.children[0];
-          const node = paragraph && 'children' in paragraph ? paragraph.children[0] : undefined;
-          if (node?.type !== 'wikiLink') return false;
-          node.data.embed = true;
-          return node;
-        }],
-        [/==([^=\n]+)==/g, (_match, value) => /** @type {any} */ ({
-          type: 'element',
-          data: { hName: 'mark' },
-          children: [{ type: 'text', value }],
-        })],
-        [/(?:^|(?<=\s))#(?=[\p{L}\p{N}_\/-]*\p{L})([\p{L}\p{N}_\/-]+)/gu, (_match, tag) => /** @type {any} */ ({
-          type: 'element',
-          data: {
-            hName: 'a',
-            hProperties: { className: ['tag'], href: '/search?tag=' + encodeURIComponent(tag) },
-          },
-          children: [{ type: 'text', value: '#' + tag }],
-        })],
-      ]);
-      visit(tree, 'paragraph', (node, index, parent) => {
-        const last = node.children.at(-1);
-        if (last?.type !== 'text') return;
-        const found = last.value.match(/(?:^|\s)\^([a-zA-Z0-9-]+)\s*$/);
-        if (!found) return;
-        last.value = last.value.slice(0, found.index);
-        const target = node.children.every((child) => child.type === 'text' && !child.value.trim()) && index && parent ? parent.children[index - 1] : node;
-        target.data ??= {};
-        target.data.hProperties ??= {};
-        target.data.hProperties.id = 'block-' + found[1];
-        blockIds.push(found[1]);
-      });
-      visit(tree, (/** @type {any} */ node) => {
-        if (node.type === 'link') {
-          if (options?.linkResolver && node.url && !/^(https?|mailto|ftp):/i.test(node.url)) {
-            const resolved = options.linkResolver(node.url);
-            if (resolved) {
-              node.url = resolved;
-            }
-          }
-          node.url = sanitizeUri(node.url, /^(https?|mailto)$/i) ? node.url : '';
-        } else if (node.type === 'image' || node.type === 'definition') {
-          node.url = sanitizeUri(node.url, /^(https?|mailto)$/i) ? node.url : '';
-        }
-        if (node.type === 'code' && ['mermaid', 'flowchart'].includes(node.lang?.toLowerCase() ?? '')) {
-          node.data = {
-            hName: 'figure',
-            hProperties: { className: ['mermaid-diagram'], 'data-mermaid': '' },
-            hChildren: [
-              {
-                type: 'element',
-                tagName: 'div',
-                properties: { className: ['mermaid-chart'], 'data-mermaid-source': encodeURIComponent(node.value) },
-                children: [{ type: 'text', value: 'در حال ترسیم نمودار…' }],
-              },
-              {
-                type: 'element',
-                tagName: 'details',
-                properties: { className: ['mermaid-details'] },
-                children: [
-                  { type: 'element', tagName: 'summary', properties: {}, children: [{ type: 'text', value: 'کد منبع Mermaid' }] },
-                  { type: 'element', tagName: 'pre', properties: { tabIndex: 0 }, children: [{ type: 'text', value: node.value }] },
-                ],
-              },
-            ],
-          };
-        }
-        if (node.type === 'code' && ['geogebra', 'ggb'].includes(node.lang?.toLowerCase() ?? '')) {
-          try {
-            const config = parseGeoGebra(node.value, vaultAssets);
-            const { caption } = config;
-            node.data = {
-              hName: 'figure',
-              hProperties: { 'data-geogebra': JSON.stringify(config) },
-              hChildren: [
-                { type: 'element', tagName: 'figcaption', properties: {}, children: [{ type: 'text', value: caption }] },
-                { type: 'element', tagName: 'button', properties: { type: 'button' }, children: [{ type: 'text', value: 'بارگذاری رسم تعاملی' }] },
-                { type: 'element', tagName: 'div', properties: { 'data-geogebra-host': '' }, children: [] },
-                { type: 'element', tagName: 'ul', properties: {}, children: config.explain.map((/** @type {string} */ value) => ({ type: 'element', tagName: 'li', properties: {}, children: [{ type: 'text', value }] })) },
-                { type: 'element', tagName: 'details', properties: {}, children: [{ type: 'element', tagName: 'summary', properties: {}, children: [{ type: 'text', value: 'کد اصلی رسم' }] }, { type: 'element', tagName: 'pre', properties: { tabIndex: 0 }, children: [{ type: 'text', value: node.value }] }] },
-              ],
-            };
-          } catch { /* Invalid diagrams remain readable code. */ }
-        }
-        if (node.type === 'wikiLink') {
-          const rawValue = node.value || '';
-          const [targetPart, rawAnchor] = rawValue.split('#');
-          const anchor = rawAnchor ? rawAnchor.replace(/[\s\\]+$/, '').trim() : '';
-          const cleanTarget = targetPart.replace(/[\s\\\/]+$/, '').trim().replace(/\.md$/, '');
-          const firstChild = node.data.hChildren?.[0];
-          if (options?.linkResolver) {
-            const resolvedUrl = options.linkResolver(rawValue) || options.linkResolver(cleanTarget);
-            if (resolvedUrl) {
-              node.data.hName = 'a';
-              node.data.hProperties = { href: resolvedUrl, className: ['wiki-link'] };
-              if (firstChild && 'value' in firstChild && typeof firstChild.value === 'string') {
-                firstChild.value = firstChild.value.replace(/^[\s\\\|]+|[\s\\\|]+$/g, '').trim();
-              }
-              return;
-            }
-          }
-          if (node.data.embed) {
-            if (cleanTarget.endsWith('.pdf')) {
-              const pdfAsset = resolveVaultImage(cleanTarget, vaultAssets) || cleanTarget;
-              const srcUrl = pdfAsset.startsWith('/') ? pdfAsset : '/vault/' + pdfAsset;
-              let page = '';
-              let height = '500px';
-              if (anchor) {
-                const pageMatch = anchor.match(/page=(\d+)/);
-                if (pageMatch) page = `#page=${pageMatch[1]}`;
-                const heightMatch = anchor.match(/height=(\d+)/);
-                if (heightMatch) height = `${heightMatch[1]}px`;
-              } else if (node.data.alias && node.data.alias !== cleanTarget) {
-                const hMatch = String(node.data.alias).match(/(\d+)/);
-                if (hMatch) height = `${hMatch[1]}px`;
-              }
-              node.data.hName = 'figure';
-              node.data.hProperties = { className: ['pdf-embed-wrapper'] };
-              node.data.hChildren = [
-                {
-                  type: 'element',
-                  tagName: 'iframe',
-                  properties: {
-                    src: srcUrl + page,
-                    className: ['pdf-embed'],
-                    style: `width:100%;height:${height};border:1px solid var(--border);border-radius:0.5rem;`,
-                    title: cleanTarget,
-                    loading: 'lazy',
-                  },
-                  children: [],
-                },
-              ];
-              return;
-            }
-            if (/\.(mp3|wav|ogg|m4a)$/i.test(cleanTarget)) {
-              const audioAsset = resolveVaultImage(cleanTarget, vaultAssets) || cleanTarget;
-              const srcUrl = audioAsset.startsWith('/') ? audioAsset : '/vault/' + audioAsset;
-              node.data.hName = 'figure';
-              node.data.hProperties = { className: ['audio-embed-wrapper'] };
-              node.data.hChildren = [
-                {
-                  type: 'element',
-                  tagName: 'audio',
-                  properties: { controls: true, src: srcUrl, className: ['audio-embed'], preload: 'metadata' },
-                  children: [],
-                },
-              ];
-              return;
-            }
-            if (/\.(mp4|webm|ogv)$/i.test(cleanTarget)) {
-              const videoAsset = resolveVaultImage(cleanTarget, vaultAssets) || cleanTarget;
-              const srcUrl = videoAsset.startsWith('/') ? videoAsset : '/vault/' + videoAsset;
-              node.data.hName = 'figure';
-              node.data.hProperties = { className: ['video-embed-wrapper'] };
-              node.data.hChildren = [
-                {
-                  type: 'element',
-                  tagName: 'video',
-                  properties: { controls: true, src: srcUrl, className: ['video-embed'], style: 'max-width:100%;border-radius:0.5rem;', preload: 'metadata' },
-                  children: [],
-                },
-              ];
-              return;
-            }
-            if (cleanTarget.endsWith('.canvas')) {
-              const canvasAsset = resolveVaultImage(cleanTarget, vaultAssets) || cleanTarget;
-              const srcUrl = canvasAsset.startsWith('/') ? canvasAsset : '/vault/' + canvasAsset;
-              node.data.hName = 'figure';
-              node.data.hProperties = {
-                className: ['canvas-diagram'],
-                'data-canvas-url': srcUrl,
-                'data-canvas-title': cleanTarget,
-              };
-              node.data.hChildren = [
-                {
-                  type: 'element',
-                  tagName: 'div',
-                  properties: { className: ['canvas-placeholder'] },
-                  children: [{ type: 'text', value: `در حال بارگذاری بوم: ${cleanTarget}` }],
-                },
-              ];
-              return;
-            }
-            const image = resolveVaultImage(cleanTarget, vaultAssets);
-            if (image) {
-              const dimensions = String(node.data.alias ?? '').match(/^(\d+)(?:x(\d+))?$/);
-              node.data.hName = 'img';
-              node.data.hProperties = {
-                src: '/' + image.split('/').map(encodeURIComponent).join('/'),
-                alt: cleanTarget,
-                loading: 'lazy',
-                ...(dimensions && Number(dimensions[1]) <= 1600 ? { width: Number(dimensions[1]) } : {}),
-                ...(dimensions?.[2] && Number(dimensions[2]) <= 1600 ? { height: Number(dimensions[2]) } : {}),
-              };
-              node.data.hChildren = [];
-              return;
-            }
-          }
-          const candidates = resolveTargetCandidates(cleanTarget, names, metadata);
-          const heading = anchor ? headings.get(candidates[0])?.find((item) => normalize(item.text) === normalize(anchor) || item.slug === anchor) : undefined;
-          const block = anchor?.startsWith('^') && blocks.get(candidates[0])?.includes(anchor.slice(1)) ? 'block-' + anchor.slice(1) : '';
-          const resolved = candidates.length === 1 && (!anchor || !!heading || !!block);
-          node.data.hName = resolved ? 'a' : 'span';
-          node.data.hProperties = resolved
-            ? { href: noteHref(candidates[0]) + (heading ? `#${heading.slug}` : block ? `#${block}` : ''), className: ['wiki-link'], 'data-note-preview': candidates[0] }
-            : { className: [candidates.length > 1 ? 'wiki-ambiguous' : 'wiki-missing'], title: candidates.length > 1 ? 'نام مبهم است' : 'یادداشت یا بخش موجود نیست' };
-          if (firstChild && 'value' in firstChild && typeof firstChild.value === 'string') {
-            firstChild.value = firstChild.value.replace(/^[\s\\\|]+|[\s\\\|]+$/g, '').trim();
-          }
-          if (resolved) {
-            outgoing.push(candidates[0]);
-            if (node.data.embed) {
-              node.data.hName = 'span';
-              node.data.hProperties = { 'data-embed-slug': candidates[0], 'data-embed-anchor': heading?.slug ?? block };
-              node.data.hChildren = [{ type: 'element', tagName: 'a', properties: { href: noteHref(candidates[0]) }, children: [{ type: 'text', value: cleanTarget }] }];
-            }
-          }
-        }
-      });
-    }).use(remarkRehype, { allowDangerousHtml: true }).use(rehypeHeadingIds);
-  if (math) processor.use(rehypeKatex, { trust: false, strict: 'ignore' });
-  processor.use(() => (/** @type {import('hast').Root} */ tree, file) => {
-    visit(tree, 'raw', (/** @type {any} */ node, index, parent) => {
-      const sanitized = sanitizeRawHtml(node.value);
-      if (!sanitized) {
-        if (parent && index !== undefined) {
-          parent.children.splice(index, 1);
-          return index;
-        }
-        node.value = '';
-        return;
-      }
-      node.value = sanitized;
-    });
-    visit(tree, 'element', (node, index, parent) => {
-      const figure = node.children[0];
-      if (node.tagName === 'pre' && figure?.type === 'element' && figure.tagName === 'figure' && (figure.properties['data-geogebra'] || figure.properties['data-mermaid'] !== undefined || figure.properties['data-canvas-url'] !== undefined) && parent && index !== undefined) {
-        parent.children[index] = figure;
-        return index;
-      }
-      if (node.tagName === 'table' && parent && index !== undefined && !(parent.type === 'element' && Array.isArray(parent.properties?.className) && parent.properties.className.includes('table-scroll'))) {
-        /** @type {import('hast').Element} */
-        const wrapper = {
-          type: 'element',
-          tagName: 'div',
-          properties: { className: ['table-scroll'], role: 'region', tabIndex: 0 },
-          children: [node],
-        };
-        parent.children[index] = wrapper;
-        return index + 1;
-      }
-    });
-    let codeIndex = 0;
-    visit(tree, 'element', (node) => {
-      if (node.tagName === 'pre') {
-        codeIndex += 1;
-        Object.assign(node.properties, { tabIndex: 0, role: 'region', 'aria-label': codeIndex === 1 ? 'بلوک کد' : `بلوک کد ${codeIndex.toLocaleString('fa-IR')}` });
-      }
-    });
-    // Capture source paragraphs before transclusions add other notes' links.
-    for (const tags of [['p'], ['li', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']]) {
-      visit(tree, 'element', (paragraph) => {
-        if (!tags.includes(paragraph.tagName)) return;
-        /** @type {Set<string>} */
-        const targets = new Set();
-        visit(paragraph, 'element', (node) => {
-          const slug = node.properties['data-note-preview'] ?? node.properties['data-embed-slug'];
-          if (typeof slug === 'string') targets.add(slug);
-        });
-        if (!targets.size) return;
-        const snippet = structuredClone(paragraph);
-        if (['li', 'td', 'th'].includes(snippet.tagName)) snippet.tagName = 'div';
-        visit(snippet, 'element', (node) => { delete node.properties.id; });
-        const html = htmlStringifier.stringify({ type: 'root', children: [snippet] });
-        for (const slug of targets) referencePreviews[slug] ??= html;
-      });
+    } catch {
+      /* Invalid scenes remain readable Markdown; raw source is never changed. */
     }
-    const preview = structuredClone({ ...tree, children: tree.children.filter((node) => node.type !== 'text' || node.value.trim()).slice(0, 3) });
-    visit(preview, 'element', (node) => { delete node.properties.id; });
-    file.data.previewHtml = htmlStringifier.stringify(preview);
-  }).use(rehypeStringify, { allowDangerousHtml: true });
-  const file = await processor.process(
-    escapePipesInTableWikilinks(stripObsidianComments(parseFrontmatter(raw).content))
-  );
-  return {
-    html: String(file),
-    referencePreviews,
-    previewHtml: String(file.data.previewHtml),
-    blocks: blockIds,
-    headings: /** @type {import('astro').MarkdownHeading[]} */ (file.data.astro?.headings ?? []),
-    outgoing: [...new Set(outgoing)],
-  };
+  }
+
+  return runUmkoPipeline(raw, {
+    names,
+    headings,
+    math,
+    blocks,
+    elementIds: options?.elementIds,
+    metadata,
+    linkResolver: options?.linkResolver,
+    noteLang: options?.noteLang,
+  });
 }
 
 /** @param {string} raw @param {{ linkResolver?: ((target: string) => string | null) | null }} [options] */
@@ -713,12 +434,16 @@ function expandEmbeds(tree, trees, chain) {
     if (!slug || chain.includes(slug) || chain.length >= 3) return;
     const original = trees.get(slug);
     if (!original) return;
-    const anchor = String(node.properties.dataEmbedAnchor ?? node.properties['data-embed-anchor'] ?? '');
+    const anchor = String(
+      node.properties.dataEmbedAnchor ?? node.properties['data-embed-anchor'] ?? ''
+    );
     const embedded = structuredClone(original);
     if (anchor) {
       /** @type {import('hast').Element | undefined} */
       let block;
-      visit(embedded, 'element', (element) => { if (element.properties.id === anchor) block = element; });
+      visit(embedded, 'element', (element) => {
+        if (element.properties.id === anchor) block = element;
+      });
       if (!block) return;
       const start = embedded.children.indexOf(block);
       if (start >= 0 && /^h[1-6]$/.test(block.tagName)) {
@@ -726,25 +451,51 @@ function expandEmbeds(tree, trees, chain) {
         let end = start + 1;
         while (end < embedded.children.length) {
           const next = embedded.children[end];
-          if (next.type === 'element' && /^h[1-6]$/.test(next.tagName) && Number(next.tagName[1]) <= level) break;
+          if (
+            next.type === 'element' &&
+            /^h[1-6]$/.test(next.tagName) &&
+            Number(next.tagName[1]) <= level
+          ) {
+            break;
+          }
           end++;
         }
         embedded.children = embedded.children.slice(start, end);
       } else embedded.children = [block];
     }
     expandEmbeds(embedded, trees, [...chain, slug]);
-    visit(embedded, 'element', (element) => { delete element.properties.id; });
+    visit(embedded, 'element', (element) => {
+      delete element.properties.id;
+    });
     if (parent?.type === 'element' && parent.tagName === 'p') parent.tagName = 'div';
     node.tagName = 'div';
-    node.properties = { 'data-transclusion': slug, className: ['transclusion'] };
+    node.properties = {
+      'data-transclusion': slug,
+      className: ['umko-transclusion', 'transclusion'],
+    };
     node.children = embedded.children.filter((child) => child.type !== 'doctype');
   });
 }
 
+/** @param {string} html @returns {string[]} */
+function extractElementIds(html) {
+  if (!html || !html.includes('id=')) return [];
+  const tree = htmlParser.parse(html);
+  /** @type {Set<string>} */
+  const ids = new Set();
+  visit(tree, 'element', (element) => {
+    const id = element.properties?.id;
+    if (typeof id === 'string' && id.trim()) {
+      ids.add(id.trim());
+    }
+  });
+  return [...ids];
+}
+
 // Per-note bounded LRU caches
-/** @type {LRUCache<string, { meta: IndexedNote; rawLinks: Array<{ cleanTarget: string; anchor: string; isEmbed: boolean }> }>} */
+/** @type {LRUCache<string, { meta: IndexedNote; rawLinks: Array<{ cleanTarget: string; anchor: string; isEmbed: boolean; rel?: string; attrs?: Record<string, string> }> }>} */
 const noteIndexEntryCache = new LRUCache({ max: 2000 });
-/** @type {LRUCache<string, { headings: import('astro').MarkdownHeading[]; blocks: string[] }>} */
+/** @type {LRUCache<string, { headings: import('astro').MarkdownHeading[]; blocks: string[]; elementIds: string[] }>} */
 const outlineCache = new LRUCache({ max: 2000 });
 /** @type {LRUCache<string, KnowledgeIndex>} */
 const indexCache = new LRUCache({ max: 8 });
@@ -756,6 +507,7 @@ const indexCache = new LRUCache({ max: 8 });
  *   blocks: string[];
  *   headings: import('astro').MarkdownHeading[];
  *   outgoing: string[];
+ *   hasLeadingH1?: boolean;
  *   anchorDeps: Array<[string, string]>;
  * }>}
  */
@@ -779,11 +531,15 @@ export function clearKnowledgeCaches() {
 /** @param {Note} note */
 async function getOutline(note) {
   const hash = noteHash(note);
-  const key = `out|${note.slug}|${hash}`;
+  const key = `out|${RENDERER_VERSION}|${note.slug}|${hash}`;
   const cached = outlineCache.get(key);
   if (cached) return cached;
   const out = await render(note.current_content, undefined, undefined, false);
-  const entry = { headings: out.headings, blocks: out.blocks };
+  const entry = {
+    headings: out.headings,
+    blocks: out.blocks,
+    elementIds: extractElementIds(out.html),
+  };
   outlineCache.set(key, entry);
   return entry;
 }
@@ -805,6 +561,7 @@ async function ensureOutlines(slugs, index) {
       const out = await getOutline(target);
       index.headings.set(slug, out.headings);
       index.blocks.set(slug, out.blocks);
+      index.elementIds.set(slug, out.elementIds);
     })
   );
 }
@@ -812,9 +569,14 @@ async function ensureOutlines(slugs, index) {
 /** @param {string} targetSlug @param {string} anchor @param {KnowledgeIndex} index */
 function hasValidAnchor(targetSlug, anchor, index) {
   if (!anchor) return true;
-  const heading = index.headings.get(targetSlug)?.find((item) => normalize(item.text) === normalize(anchor) || item.slug === anchor);
+  const heading = index.headings
+    .get(targetSlug)
+    ?.find((item) => normalizeLookup(item.text) === normalizeLookup(anchor) || item.slug === anchor);
   if (heading) return true;
-  return Boolean(anchor.startsWith('^') && index.blocks.get(targetSlug)?.includes(anchor.slice(1)));
+  if (anchor.startsWith('^') && index.blocks.get(targetSlug)?.includes(anchor.slice(1))) {
+    return true;
+  }
+  return Boolean(!anchor.startsWith('^') && index.elementIds.get(targetSlug)?.includes(anchor));
 }
 
 /** @param {Note[]} notes @returns {Promise<KnowledgeIndex>} */
@@ -830,14 +592,14 @@ export async function buildKnowledgeIndex(notes) {
   const metadata = [];
   /** @type {Map<string, IndexedNote>} */
   const bySlug = new Map();
-  /** @type {Map<string, Array<{ cleanTarget: string; anchor: string; isEmbed: boolean }>>} */
+  /** @type {Map<string, Array<{ cleanTarget: string; anchor: string; isEmbed: boolean; rel?: string; attrs?: Record<string, string> }>>} */
   const rawLinksBySlug = new Map();
   /** @type {Map<string, string[]>} */
   const names = new Map();
 
   for (const note of notes) {
     const hash = noteHash(note);
-    const cacheKey = `idx|${note.slug}|${hash}`;
+    const cacheKey = `idx|${RENDERER_VERSION}|${note.slug}|${hash}`;
     let cachedEntry = noteIndexEntryCache.get(cacheKey);
     if (!cachedEntry) {
       cachedEntry = {
@@ -857,13 +619,45 @@ export async function buildKnowledgeIndex(notes) {
     bySlug.set(metaCopy.slug, metaCopy);
     rawLinksBySlug.set(metaCopy.slug, cachedEntry.rawLinks);
 
-    for (const name of [metaCopy.slug, metaCopy.title, ...metaCopy.aliases, ...extractNotePaths(metaCopy)]) {
-      const key = normalize(name);
-      const list = names.get(key);
-      if (list) {
+    for (const name of [
+      metaCopy.title,
+      metaCopy.title_fa,
+      metaCopy.title_en,
+      ...metaCopy.aliases,
+      ...extractNotePaths(metaCopy),
+    ]) {
+      registerLookupName(names, name, metaCopy.slug, false);
+    }
+  }
+
+  // Exact canonical slugs and UIDs always win cleanly (parity with backend note_indexing.py),
+  // while preserving bilingual pairs (`slug` + `slug--en`) that share `fm_slug` or `uid`.
+  /** @type {Map<string, string[]>} */
+  const uidLookup = new Map();
+  for (const metaCopy of metadata) {
+    registerLookupName(names, metaCopy.slug, metaCopy.slug, true);
+    if (metaCopy.uid) {
+      const uidKey = normalizeLookup(metaCopy.uid);
+      if (uidKey) {
+        const list = uidLookup.get(uidKey) ?? [];
         if (!list.includes(metaCopy.slug)) list.push(metaCopy.slug);
+        uidLookup.set(uidKey, list);
+      }
+    }
+  }
+  for (const [uidKey, slugs] of uidLookup) {
+    names.set(uidKey, slugs);
+  }
+  for (const metaCopy of metadata) {
+    if (
+      metaCopy.fm_slug &&
+      normalizeLookup(metaCopy.fm_slug) !== normalizeLookup(metaCopy.slug)
+    ) {
+      const fmKey = normalizeLookup(metaCopy.fm_slug);
+      if (!bySlug.has(metaCopy.fm_slug) && !names.has(fmKey)) {
+        registerLookupName(names, metaCopy.fm_slug, metaCopy.slug, true);
       } else {
-        names.set(key, [metaCopy.slug]);
+        registerLookupName(names, metaCopy.fm_slug, metaCopy.slug, false);
       }
     }
   }
@@ -884,6 +678,7 @@ export async function buildKnowledgeIndex(notes) {
     version,
     headings: new Map(),
     blocks: new Map(),
+    elementIds: new Map(),
     rawLinksBySlug,
   };
 
@@ -893,7 +688,7 @@ export async function buildKnowledgeIndex(notes) {
     const rawLinks = rawLinksBySlug.get(note.slug) ?? [];
     for (const link of rawLinks) {
       if (!link.anchor) continue;
-      const candidates = resolveTargetCandidates(link.cleanTarget, names, bySlug);
+      const candidates = resolveTargetCandidates(link.cleanTarget, names, bySlug, note.lang);
       if (candidates.length === 1) {
         anchorTargets.add(candidates[0]);
       }
@@ -910,25 +705,65 @@ export async function buildKnowledgeIndex(notes) {
     const outgoingSet = new Set();
     const rawLinks = rawLinksBySlug.get(note.slug) ?? [];
     for (const link of rawLinks) {
-      const candidates = resolveTargetCandidates(link.cleanTarget, names, bySlug);
+      const candidates = resolveTargetCandidates(link.cleanTarget, names, bySlug, note.lang);
       if (candidates.length === 1 && hasValidAnchor(candidates[0], link.anchor, index)) {
-        outgoingSet.add(candidates[0]);
+        const targetSlug = candidates[0];
+        outgoingSet.add(targetSlug);
+        if (link.rel && targetSlug !== note.slug) {
+          note.resolvedRelations[link.rel] ??= [];
+          if (!note.resolvedRelations[link.rel].includes(targetSlug)) {
+            note.resolvedRelations[link.rel].push(targetSlug);
+          }
+        }
       }
     }
 
     for (const [relKey, targets] of Object.entries(note.relations || {})) {
       /** @type {string[]} */
-      const resolvedSlugs = [];
+      const resolvedSlugs = note.resolvedRelations[relKey] ? [...note.resolvedRelations[relKey]] : [];
       for (const t of targets) {
-        const clean = normalize(t.replace(/\.md$/, ''));
-        const candidates = names.get(clean);
-        if (candidates?.length === 1) {
-          resolvedSlugs.push(candidates[0]);
-          outgoingSet.add(candidates[0]);
+        const clean = t.replace(/\.md$/, '');
+        const candidates = resolveTargetCandidates(clean, names, bySlug, note.lang);
+        if (candidates.length === 1) {
+          const targetSlug = candidates[0];
+          if (!resolvedSlugs.includes(targetSlug)) resolvedSlugs.push(targetSlug);
+          outgoingSet.add(targetSlug);
         }
       }
       if (resolvedSlugs.length) {
         note.resolvedRelations[relKey] = resolvedSlugs;
+      }
+    }
+
+    // Resolve `theory_scope` and `superseded_by` links to canonical slugs + localized titles
+    if (note.theory_scope) {
+      const scopeTarget = stripWikiBrackets(note.theory_scope);
+      const scopeCandidates = scopeTarget
+        ? resolveTargetCandidates(scopeTarget, names, bySlug, note.lang)
+        : [];
+      if (scopeCandidates.length === 1) {
+        const targetNote = bySlug.get(scopeCandidates[0]);
+        if (targetNote) {
+          note.resolvedTheoryScope = {
+            slug: targetNote.slug,
+            title: localizedNoteTitle(targetNote, note.lang),
+          };
+        }
+      }
+    }
+    if (note.superseded_by) {
+      const supTarget = stripWikiBrackets(note.superseded_by);
+      const supCandidates = supTarget
+        ? resolveTargetCandidates(supTarget, names, bySlug, note.lang)
+        : [];
+      if (supCandidates.length === 1) {
+        const targetNote = bySlug.get(supCandidates[0]);
+        if (targetNote) {
+          note.resolvedSupersededBy = {
+            slug: targetNote.slug,
+            title: localizedNoteTitle(targetNote, note.lang),
+          };
+        }
       }
     }
 
@@ -955,7 +790,9 @@ export async function buildKnowledgeIndex(notes) {
         const revKey = relationRegistry[relKey]?.reverseKey;
         if (revKey && revKey !== relKey) {
           Object.defineProperty(targetNote.reverseRelations, revKey, {
-            get() { return targetNote.reverseRelations[relKey]; },
+            get() {
+              return targetNote.reverseRelations[relKey];
+            },
             enumerable: false,
             configurable: true,
           });
@@ -989,11 +826,12 @@ async function renderBaseNote(note, index) {
   }
 
   const rawLinks = index.rawLinksBySlug.get(note.slug) ?? extractRawWikiLinks(note.current_content);
+  const noteLang = detectNoteLang(note);
   /** @type {Set<string>} */
   const anchorSlugs = new Set();
   for (const link of rawLinks) {
     if (!link.anchor) continue;
-    const candidates = resolveTargetCandidates(link.cleanTarget, index.names, index.bySlug);
+    const candidates = resolveTargetCandidates(link.cleanTarget, index.names, index.bySlug, noteLang);
     if (candidates.length === 1) anchorSlugs.add(candidates[0]);
   }
   await ensureOutlines(anchorSlugs, index);
@@ -1011,7 +849,8 @@ async function renderBaseNote(note, index) {
     index.headings,
     true,
     index.blocks,
-    index.bySlug
+    index.bySlug,
+    { noteLang, elementIds: index.elementIds }
   );
   const entry = { ...rendered, anchorDeps };
   baseRenderCache.set(key, entry);
@@ -1030,7 +869,9 @@ async function expandTreeEmbeds(tree, index, initialChain, embedDeps) {
     /** @type {string[]} */
     const needed = [];
     visit(root, 'element', (node) => {
-      const slug = String(node.properties.dataEmbedSlug ?? node.properties['data-embed-slug'] ?? '');
+      const slug = String(
+        node.properties.dataEmbedSlug ?? node.properties['data-embed-slug'] ?? ''
+      );
       if (!slug || chain.includes(slug) || chain.length >= 3) return;
       if (!visitedTargets.has(slug)) {
         visitedTargets.add(slug);
@@ -1101,12 +942,14 @@ export async function renderSingleNote(note, index) {
  * @param {KnowledgeIndex} index
  */
 export async function renderNoteWithIndex(raw, index) {
+  const fmLang = parseFrontmatter(raw).frontmatter?.lang;
+  const noteLang = fmLang === 'en' ? 'en' : 'fa';
   const rawLinks = extractRawWikiLinks(raw);
   /** @type {Set<string>} */
   const anchorSlugs = new Set();
   for (const link of rawLinks) {
     if (!link.anchor) continue;
-    const candidates = resolveTargetCandidates(link.cleanTarget, index.names, index.bySlug);
+    const candidates = resolveTargetCandidates(link.cleanTarget, index.names, index.bySlug, noteLang);
     if (candidates.length === 1) anchorSlugs.add(candidates[0]);
   }
   await ensureOutlines(anchorSlugs, index);
@@ -1117,7 +960,8 @@ export async function renderNoteWithIndex(raw, index) {
     index.headings,
     true,
     index.blocks,
-    index.bySlug
+    index.bySlug,
+    { noteLang, elementIds: index.elementIds }
   );
   if (!result.html.includes('data-embed-slug')) return result.html;
 
@@ -1138,21 +982,55 @@ export async function renderNote(raw, garden) {
   /** @type {Map<string,string[]>} */
   const names = new Map();
   for (const note of garden) {
-    for (const name of [note.slug, note.title, ...note.aliases, ...extractNotePaths(note)]) {
-      const key = normalize(name);
-      names.set(key, [...new Set([...(names.get(key) ?? []), note.slug])]);
+    for (const name of [
+      note.title,
+      note.title_fa,
+      note.title_en,
+      ...note.aliases,
+      ...extractNotePaths(note),
+    ]) {
+      registerLookupName(names, name, note.slug, false);
     }
   }
+  /** @type {Map<string, string[]>} */
+  const uidLookup = new Map();
+  for (const note of garden) {
+    registerLookupName(names, note.slug, note.slug, true);
+    if (note.uid) {
+      const uidKey = normalizeLookup(note.uid);
+      if (uidKey) {
+        const list = uidLookup.get(uidKey) ?? [];
+        if (!list.includes(note.slug)) list.push(note.slug);
+        uidLookup.set(uidKey, list);
+      }
+    }
+  }
+  for (const [uidKey, slugs] of uidLookup) {
+    names.set(uidKey, slugs);
+  }
+  for (const note of garden) {
+    if (note.fm_slug && normalizeLookup(note.fm_slug) !== normalizeLookup(note.slug)) {
+      registerLookupName(names, note.fm_slug, note.slug, false);
+    }
+  }
+  const fmLang = parseFrontmatter(raw).frontmatter?.lang;
+  const noteLang = fmLang === 'en' ? 'en' : 'fa';
+  const elementIds = new Map(garden.map((note) => [note.slug, extractElementIds(note.html)]));
   const result = await render(
     raw,
     names,
     new Map(garden.map((note) => [note.slug, note.headings])),
     true,
     new Map(garden.map((note) => [note.slug, note.blocks])),
-    garden
+    garden,
+    { noteLang, elementIds }
   );
   if (!result.html.includes('data-embed-slug')) return result.html;
   const tree = htmlParser.parse(result.html);
-  expandEmbeds(tree, new Map(garden.map((note) => [note.slug, htmlParser.parse(note.html)])), []);
+  expandEmbeds(
+    tree,
+    new Map(garden.map((note) => [note.slug, htmlParser.parse(note.html)])),
+    []
+  );
   return htmlStringifier.stringify(tree);
 }

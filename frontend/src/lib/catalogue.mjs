@@ -10,6 +10,7 @@ import { buildKnowledgeIndex } from './markdown.mjs';
  *   current_hash?: string;
  *   updated_at?: string;
  *   current_content?: string;
+ *   render_meta?: Record<string, any>;
  * }} CatalogueMetaItem
  */
 
@@ -152,6 +153,7 @@ export async function fetchNoteMeta() {
         relative_path: n.relative_path || '',
         current_hash: n.current_hash || '',
         current_content: n.current_content,
+        render_meta: n.render_meta,
       }));
       const etag = syntheticEtag(items);
       metaCache.set(origin, { etag, items, expires: Date.now() + 5000, fetch: currentFetch });
@@ -171,6 +173,7 @@ export async function fetchNoteMeta() {
         relative_path: n.relative_path || '',
         current_hash: n.current_hash || '',
         current_content: n.current_content,
+        render_meta: n.render_meta,
       }));
       const etag = syntheticEtag(items);
       metaCache.set(origin, { etag, items, expires: Date.now() + 5000, fetch: currentFetch });

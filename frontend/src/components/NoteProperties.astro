@@ -1,16 +1,31 @@
 ---
 import type { IndexedNote } from '../lib/markdown.mjs';
 import { noteHref } from '../lib/markdown.mjs';
+import {
+  detectNoteLang,
+  localizedNoteTitle,
+  normalizeLookup,
+  stripWikiBrackets,
+} from '../lib/pipeline/wikilink-utils.mjs';
 import { renderInlineMathHtml, filterDisplayTags } from '../lib/inline-katex.mjs';
 import { UMKO_KINDS, UMKO_SUBTYPES, UMKO_LEVELS, UMKO_TRACKS, UMKO_STATUSES } from '../lib/umko.mjs';
 
 interface Props {
   note: IndexedNote;
+  bySlug?: Map<string, IndexedNote>;
   statusText?: string;
+  noteLang?: 'fa' | 'en';
+  noteDir?: 'rtl' | 'ltr';
+  peerSlug?: string;
 }
 
-const { note, statusText = 'نسخهٔ رسمی' } = Astro.props;
+const { note, bySlug, statusText, noteLang, noteDir, peerSlug = '' } = Astro.props;
 const safeNote = note ?? ({} as Partial<IndexedNote>);
+const lang: 'fa' | 'en' = noteLang ?? detectNoteLang(safeNote);
+const dir: 'rtl' | 'ltr' = noteDir ?? (lang === 'en' ? 'ltr' : 'rtl');
+const isEn = lang === 'en';
+const resolvedStatusText = statusText ?? (isEn ? 'Canonical Version' : 'نسخهٔ رسمی');
+const validPeerSlug = peerSlug && (!bySlug || bySlug.has(peerSlug)) ? peerSlug : '';
 const kindKey = typeof safeNote.kind === 'string' ? safeNote.kind : '';
 const subtypeKey = typeof safeNote.subtype === 'string' ? safeNote.subtype : '';
 const levelKey = typeof safeNote.level === 'string' ? safeNote.level : '';
@@ -19,7 +34,47 @@ const rawTracks = Array.isArray(safeNote.tracks) ? safeNote.tracks : [];
 const rawTags = Array.isArray(safeNote.tags) ? safeNote.tags : [];
 const mscSecondary = Array.isArray(safeNote.msc_secondary) ? safeNote.msc_secondary : [];
 const authorsList = Array.isArray(safeNote.authors) ? safeNote.authors : [];
+const rawInstructor = safeNote.instructor as unknown;
+const instructorList = Array.isArray(rawInstructor)
+  ? rawInstructor.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())).map((x) => x.trim())
+  : typeof rawInstructor === 'string' && rawInstructor.trim()
+    ? [rawInstructor.trim()]
+    : [];
 const sourcesList = Array.isArray(safeNote.sources) ? safeNote.sources : [];
+
+const resolveLinkRef = (
+  preResolved: { slug: string; title: string } | null | undefined,
+  rawValue: string | undefined,
+) => {
+  if (preResolved?.slug) return preResolved;
+  const target = rawValue ? stripWikiBrackets(rawValue) : '';
+  if (!target || !bySlug) return null;
+  if (isEn) {
+    const enDirect = bySlug.get(target.endsWith('--en') ? target : `${target}--en`);
+    if (enDirect) return { slug: enDirect.slug, title: localizedNoteTitle(enDirect, lang) };
+  }
+  const direct = bySlug.get(target);
+  if (direct) return { slug: direct.slug, title: localizedNoteTitle(direct, lang) };
+  const norm = normalizeLookup(target);
+  for (const candidate of bySlug.values()) {
+    if (
+      normalizeLookup(candidate.slug) === norm ||
+      (candidate.fm_slug && normalizeLookup(candidate.fm_slug) === norm) ||
+      (candidate.uid && normalizeLookup(candidate.uid) === norm) ||
+      normalizeLookup(candidate.title) === norm ||
+      (candidate.title_fa && normalizeLookup(candidate.title_fa) === norm) ||
+      (candidate.title_en && normalizeLookup(candidate.title_en) === norm)
+    ) {
+      return { slug: candidate.slug, title: localizedNoteTitle(candidate, lang) };
+    }
+  }
+  return null;
+};
+
+const theoryScopeRaw = typeof safeNote.theory_scope === 'string' ? stripWikiBrackets(safeNote.theory_scope) : '';
+const theoryScopeRef = resolveLinkRef(safeNote.resolvedTheoryScope, safeNote.theory_scope);
+const supersededRaw = typeof safeNote.superseded_by === 'string' ? stripWikiBrackets(safeNote.superseded_by) : '';
+const supersededRef = resolveLinkRef(safeNote.resolvedSupersededBy, safeNote.superseded_by);
 
 const kindInfo = (UMKO_KINDS as Record<string, { label: string; color: string; dark?: string }>)[kindKey];
 const subtypeLabel = (UMKO_SUBTYPES as Record<string, string>)[subtypeKey] || subtypeKey;
@@ -27,7 +82,21 @@ const levelInfo = (UMKO_LEVELS as Record<string, { label: string; short: string 
 const statusInfo = (UMKO_STATUSES as Record<string, { label: string; color: string }>)[statusKey];
 const tracks = rawTracks.map((t) => (UMKO_TRACKS as Record<string, string>)[t] || t);
 const displayTags = filterDisplayTags(rawTags);
-const sloganHtml = renderInlineMathHtml(typeof safeNote.slogan_fa === 'string' ? safeNote.slogan_fa : '');
+const rawSlogan = isEn
+  ? (typeof safeNote.slogan_en === 'string' && safeNote.slogan_en.trim()
+      ? safeNote.slogan_en
+      : typeof safeNote.render_meta?.slogan_en === 'string'
+        ? safeNote.render_meta.slogan_en
+        : '')
+  : (typeof safeNote.slogan_fa === 'string' && safeNote.slogan_fa.trim()
+      ? safeNote.slogan_fa
+      : typeof safeNote.render_meta?.slogan_fa === 'string'
+        ? safeNote.render_meta.slogan_fa
+        : '');
+const sloganHtml = renderInlineMathHtml(rawSlogan);
+const altTitle = isEn
+  ? (typeof safeNote.title_fa === 'string' ? safeNote.title_fa : '')
+  : (typeof safeNote.title_en === 'string' ? safeNote.title_en : '');
 
 const hasSecondaryMeta =
   tracks.length > 0 ||
@@ -35,47 +104,82 @@ const hasSecondaryMeta =
     safeNote.msc_primary ||
       mscSecondary.length ||
       safeNote.uid ||
-      safeNote.title_en ||
+      altTitle ||
+      instructorList.length ||
       authorsList.length ||
       sourcesList.length ||
-      safeNote.theory_scope ||
+      theoryScopeRaw ||
       safeNote.updated,
   ) ||
   displayTags.length > 0;
 ---
 
-<section class="note-properties" aria-label="مشخصات علمی یادداشت">
+<section
+  class="note-properties"
+  dir={dir}
+  lang={lang}
+  aria-label={isEn ? 'Note metadata' : 'مشخصات علمی یادداشت'}
+>
   <div class="note-header-bar">
     <div class="note-core-badges">
       {kindInfo && (
         <span class="note-badge note-badge-kind" style={`--kind-color: ${kindInfo.color}`}>
           <span class="note-kind-dot" aria-hidden="true"></span>
-          <span>{kindInfo.label}</span>
+          <span>{isEn ? kindKey : kindInfo.label}</span>
           {subtypeLabel && <span class="note-subtype-sep" aria-hidden="true">·</span>}
-          {subtypeLabel && <span class="note-subtype-text">{subtypeLabel}</span>}
+          {subtypeLabel && <span class="note-subtype-text">{isEn ? subtypeKey : subtypeLabel}</span>}
         </span>
       )}
       {levelInfo && (
-        <span class="note-badge note-badge-neutral" title={levelInfo.label}>
+        <span class="note-badge note-badge-neutral" title={isEn ? levelKey : levelInfo.label}>
           <span dir="ltr">{levelInfo.short}</span>
-          <span>{levelInfo.label}</span>
+          <span>{isEn ? levelKey : levelInfo.label}</span>
         </span>
       )}
       {statusInfo && statusKey && statusKey !== 'canonical' && (
         <span class="note-badge note-badge-status" style={`--status-color: ${statusInfo.color}`}>
-          {statusInfo.label}
+          {isEn ? statusKey : statusInfo.label}
         </span>
       )}
     </div>
-    <span class="note-status">{statusText}</span>
+    <div class="note-header-end">
+      {validPeerSlug && (
+        <nav
+          class="note-lang-switcher"
+          aria-label={isEn ? 'Language switcher' : 'تغییر زبان یادداشت'}
+        >
+          {isEn ? (
+            <>
+              <a class="lang-switch-link" href={noteHref(validPeerSlug)} hreflang="fa" lang="fa">فارسی</a>
+              <span class="lang-switch-sep" aria-hidden="true">|</span>
+              <span class="lang-switch-active" aria-current="page" lang="en">English</span>
+            </>
+          ) : (
+            <>
+              <span class="lang-switch-active" aria-current="page" lang="fa">فارسی</span>
+              <span class="lang-switch-sep" aria-hidden="true">|</span>
+              <a class="lang-switch-link" href={noteHref(validPeerSlug)} hreflang="en" lang="en">English</a>
+            </>
+          )}
+        </nav>
+      )}
+      <span class="note-status">{resolvedStatusText}</span>
+    </div>
   </div>
 
   {statusKey === 'deprecated' && (
     <div class="note-deprecated-alert" role="alert">
-      <strong>این یادداشت منسوخ شده است</strong>
-      {safeNote.superseded_by && (
+      <strong>{isEn ? 'This note is deprecated' : 'این یادداشت منسوخ شده است'}</strong>
+      {(supersededRef || supersededRaw) && (
         <span>
-          — نسخه جایگزین: <a href={noteHref(safeNote.superseded_by)} class="wiki-link">{safeNote.superseded_by}</a>
+          {isEn ? ' — Superseded by: ' : ' — نسخه جایگزین: '}
+          {supersededRef ? (
+            <a href={noteHref(supersededRef.slug)} class="wiki-link" data-note-preview={supersededRef.slug}>
+              {supersededRef.title}
+            </a>
+          ) : (
+            <a href={noteHref(supersededRaw)} class="wiki-link">{supersededRaw}</a>
+          )}
         </span>
       )}
     </div>
@@ -86,60 +190,80 @@ const hasSecondaryMeta =
   {hasSecondaryMeta && (
     <details class="note-meta-details">
       <summary>
-        <span>شناسنامه و برچسب‌ها</span>
+        <span>{isEn ? 'Metadata & Tags' : 'شناسنامه و برچسب‌ها'}</span>
         <span class="note-meta-summary-hint">
-          {displayTags.length > 0 ? `${displayTags.length.toLocaleString('fa-IR')} برچسب` : 'جزئیات علمی'}
+          {displayTags.length > 0
+            ? isEn
+              ? `${displayTags.length} tags`
+              : `${displayTags.length.toLocaleString('fa-IR')} برچسب`
+            : isEn
+              ? 'Details'
+              : 'جزئیات علمی'}
         </span>
       </summary>
       <div class="note-meta-grid">
-        {safeNote.title_en && (
+        {altTitle && (
           <div class="note-meta-row">
-            <span class="note-meta-key">عنوان انگلیسی</span>
-            <span class="note-meta-val" dir="ltr">{safeNote.title_en}</span>
+            <span class="note-meta-key">{isEn ? 'Persian Title' : 'عنوان انگلیسی'}</span>
+            <span class="note-meta-val" dir={isEn ? 'rtl' : 'ltr'}>{altTitle}</span>
           </div>
         )}
         {tracks.length > 0 && (
           <div class="note-meta-row">
-            <span class="note-meta-key">مسیرهای یادگیری</span>
-            <span class="note-meta-val">{tracks.join('، ')}</span>
+            <span class="note-meta-key">{isEn ? 'Tracks' : 'مسیرهای یادگیری'}</span>
+            <span class="note-meta-val">{isEn ? rawTracks.join(', ') : tracks.join('، ')}</span>
           </div>
         )}
         {safeNote.msc_primary && (
           <div class="note-meta-row">
-            <span class="note-meta-key">کد موضوعی MSC</span>
+            <span class="note-meta-key">{isEn ? 'MSC Code' : 'کد موضوعی MSC'}</span>
             <span class="note-meta-val font-mono" dir="ltr">
               {safeNote.msc_primary}
               {mscSecondary.length > 0 ? `, ${mscSecondary.join(', ')}` : ''}
             </span>
           </div>
         )}
-        {safeNote.theory_scope && (
+        {theoryScopeRaw && (
           <div class="note-meta-row">
-            <span class="note-meta-key">بستر نظری</span>
-            <span class="note-meta-val">{safeNote.theory_scope}</span>
+            <span class="note-meta-key">{isEn ? 'Theory Scope' : 'بستر نظری'}</span>
+            <span class="note-meta-val">
+              {theoryScopeRef ? (
+                <a href={noteHref(theoryScopeRef.slug)} class="wiki-link" data-note-preview={theoryScopeRef.slug}>
+                  {theoryScopeRef.title}
+                </a>
+              ) : (
+                theoryScopeRaw
+              )}
+            </span>
+          </div>
+        )}
+        {instructorList.length > 0 && (
+          <div class="note-meta-row">
+            <span class="note-meta-key">{isEn ? 'Instructor' : 'استاد درس'}</span>
+            <span class="note-meta-val">{instructorList.join(isEn ? ', ' : '، ')}</span>
           </div>
         )}
         {authorsList.length > 0 && (
           <div class="note-meta-row">
-            <span class="note-meta-key">نویسندگان</span>
-            <span class="note-meta-val">{authorsList.join('، ')}</span>
+            <span class="note-meta-key">{isEn ? 'Authors' : 'نویسندگان'}</span>
+            <span class="note-meta-val">{authorsList.join(isEn ? ', ' : '، ')}</span>
           </div>
         )}
         {sourcesList.length > 0 && (
           <div class="note-meta-row">
-            <span class="note-meta-key">منابع</span>
-            <span class="note-meta-val">{sourcesList.join('، ')}</span>
+            <span class="note-meta-key">{isEn ? 'Sources' : 'منابع'}</span>
+            <span class="note-meta-val">{sourcesList.join(isEn ? ', ' : '، ')}</span>
           </div>
         )}
         {safeNote.uid && (
           <div class="note-meta-row">
-            <span class="note-meta-key">شناسه</span>
+            <span class="note-meta-key">{isEn ? 'UID' : 'شناسه'}</span>
             <span class="note-meta-val font-mono" dir="ltr">{safeNote.uid}</span>
           </div>
         )}
         {displayTags.length > 0 && (
           <div class="note-meta-row note-meta-tags-row">
-            <span class="note-meta-key">برچسب‌ها</span>
+            <span class="note-meta-key">{isEn ? 'Tags' : 'برچسب‌ها'}</span>
             <div class="note-meta-tags">
               {displayTags.map((tag) => (
                 <a class="note-tag" href={`/search?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
@@ -222,8 +346,47 @@ const hasSecondaryMeta =
     border-color: color-mix(in oklch, var(--status-color) 35%, var(--border));
   }
 
-  .note-status {
+  .note-header-end {
     margin-inline-start: auto;
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+  }
+
+  .note-lang-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.16rem 0.55rem;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 0.78rem;
+    line-height: 1.4;
+  }
+
+  .lang-switch-active {
+    font-weight: 700;
+    color: var(--foreground);
+  }
+
+  .lang-switch-link {
+    color: var(--primary-text);
+    text-decoration: none;
+    font-weight: 500;
+  }
+
+  .lang-switch-link:hover {
+    text-decoration: underline;
+  }
+
+  .lang-switch-sep {
+    color: var(--border-strong);
+    user-select: none;
+  }
+
+  .note-status {
     font-size: 0.76rem;
     color: var(--muted-foreground);
     white-space: nowrap;

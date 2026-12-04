@@ -25,73 +25,187 @@ def _str_list(value: Any) -> list[str]:
     return [str(v).strip() for v in value if isinstance(v, (str, int, float)) and str(v).strip()]
 
 
-def build_note_lookup(notes: Iterable[Any]) -> Callable[[str], str | None]:
-    """Build deterministic target-name resolver matching frontend wikilink resolution."""
-    exact: dict[str, str] = {}
-    ambiguous: set[str] = set()
+def _note_locale(note: Any, fm: dict[str, Any] | None = None) -> str:
+    """Infer note locale ('en' or 'fa') from render_meta, slug suffix, or frontmatter."""
+    render_meta = getattr(note, "render_meta", None)
+    if isinstance(render_meta, dict):
+        rm_lang = render_meta.get("lang")
+        if isinstance(rm_lang, str) and rm_lang.strip().lower() in {"fa", "en"}:
+            return rm_lang.strip().lower()
+    slug = str(getattr(note, "slug", "") or "")
+    if slug.endswith("--en"):
+        return "en"
+    if isinstance(fm, dict):
+        fm_lang = fm.get("lang")
+        if isinstance(fm_lang, str) and fm_lang.strip().lower() in {"fa", "en"}:
+            return fm_lang.strip().lower()
+    return "fa"
 
-    def register(candidate: str, slug: str, *, allow_override: bool = False) -> None:
+
+def _build_lookup_tables(
+    notes: Iterable[Any],
+) -> tuple[
+    dict[str, str],
+    dict[str, str],
+    set[str],
+    dict[str, dict[str, str]],
+    dict[str, set[str]],
+]:
+    exact_slugs: dict[str, str] = {}
+    global_exact: dict[str, str] = {}
+    global_ambiguous: set[str] = set()
+    lang_exact: dict[str, dict[str, str]] = {"fa": {}, "en": {}}
+    lang_ambiguous: dict[str, set[str]] = {"fa": set(), "en": set()}
+
+    def register_into(
+        table: dict[str, str],
+        ambig: set[str],
+        candidate: str,
+        slug: str,
+        *,
+        allow_override: bool = False,
+    ) -> None:
         key = normalize_lookup_key(candidate)
         if not key:
             return
         if allow_override:
-            exact[key] = slug
-            ambiguous.discard(key)
+            table[key] = slug
+            ambig.discard(key)
             return
-        if key in exact and exact[key] != slug:
-            ambiguous.add(key)
+        if key in table and table[key] != slug:
+            ambig.add(key)
         else:
-            exact[key] = slug
+            table[key] = slug
 
-    note_list = list(notes)
-    # First register non-ambiguous secondary keys (titles, stems, relative paths, aliases)
-    for note in note_list:
-        slug = note.slug
+    prepared: list[tuple[Any, dict[str, Any], str]] = []
+    for note in notes:
         fm = getattr(note, "frontmatter", None) or {}
         if not fm and getattr(note, "current_content", None):
             fm, _ = extract_frontmatter(note.current_content)
+        prepared.append((note, fm, _note_locale(note, fm)))
+
+    # First register non-ambiguous secondary keys (titles, stems, relative paths, aliases)
+    for note, fm, lang in prepared:
+        slug = note.slug
+        l_exact = lang_exact.setdefault(lang, {})
+        l_ambig = lang_ambiguous.setdefault(lang, set())
+
+        def reg_secondary(
+            candidate: str,
+            _slug: str = slug,
+            _l_exact: dict[str, str] = l_exact,
+            _l_ambig: set[str] = l_ambig,
+        ) -> None:
+            register_into(global_exact, global_ambiguous, candidate, _slug)
+            register_into(_l_exact, _l_ambig, candidate, _slug)
+
         title = getattr(note, "title", "") or ""
         rel_path = getattr(note, "relative_path", "") or ""
         if title:
-            register(title, slug)
+            reg_secondary(title)
         if rel_path:
-            no_ext = rel_path[:-3] if rel_path.endswith(".md") else rel_path
+            if rel_path.endswith(".md"):
+                no_ext = rel_path[:-3]
+            elif rel_path.endswith(".ipynb"):
+                no_ext = rel_path[:-6]
+            else:
+                no_ext = rel_path
             parts = no_ext.split("/")
             if len(parts) > 1:
-                register("/".join(parts[1:]), slug)
-            register(no_ext, slug)
+                reg_secondary("/".join(parts[1:]))
+            reg_secondary(no_ext)
             stem = parts[-1]
             if stem:
-                register(stem, slug)
+                reg_secondary(stem)
         for alias in _str_list(fm.get("aliases")):
-            register(alias, slug)
+            reg_secondary(alias)
         title_fa = fm.get("title_fa")
         if isinstance(title_fa, str) and title_fa:
-            register(title_fa, slug)
+            reg_secondary(title_fa)
         title_en = fm.get("title_en")
         if isinstance(title_en, str) and title_en:
-            register(title_en, slug)
+            reg_secondary(title_en)
 
-    # Exact slugs and UIDs always win cleanly
-    for note in note_list:
+    # Exact canonical slugs and UIDs always win cleanly (preferring canonical non-'--en'
+    # entries in the global table so Persian links never get hijacked by '--en' peers)
+    for note, fm, lang in prepared:
         slug = note.slug
-        register(slug, slug, allow_override=True)
-        register(f"notes/{slug}", slug, allow_override=True)
-        fm = getattr(note, "frontmatter", None) or {}
-        if not fm and getattr(note, "current_content", None):
-            fm, _ = extract_frontmatter(note.current_content)
+        l_exact = lang_exact.setdefault(lang, {})
+        l_ambig = lang_ambiguous.setdefault(lang, set())
+
+        slug_key = normalize_lookup_key(slug)
+        if slug_key:
+            exact_slugs[slug_key] = slug
+        notes_slug_key = normalize_lookup_key(f"notes/{slug}")
+        if notes_slug_key:
+            exact_slugs[notes_slug_key] = slug
+
+        register_into(global_exact, global_ambiguous, slug, slug, allow_override=True)
+        register_into(global_exact, global_ambiguous, f"notes/{slug}", slug, allow_override=True)
+        register_into(l_exact, l_ambig, slug, slug, allow_override=True)
+        register_into(l_exact, l_ambig, f"notes/{slug}", slug, allow_override=True)
+
+        is_en_peer = slug.endswith("--en") or lang == "en"
+
+        fm_slug = fm.get("slug")
+        if isinstance(fm_slug, str) and fm_slug.strip():
+            register_into(l_exact, l_ambig, fm_slug, slug, allow_override=True)
+            fm_key = normalize_lookup_key(fm_slug)
+            has_canonical = fm_key in global_exact and not global_exact[fm_key].endswith("--en")
+            if not (is_en_peer and has_canonical):
+                register_into(global_exact, global_ambiguous, fm_slug, slug, allow_override=True)
+
         uid = fm.get("uid")
         if isinstance(uid, str) and uid:
-            register(uid, slug, allow_override=True)
+            register_into(l_exact, l_ambig, uid, slug, allow_override=True)
+            uid_key = normalize_lookup_key(uid)
+            has_canonical_uid = (
+                uid_key in global_exact and not global_exact[uid_key].endswith("--en")
+            )
+            if not (is_en_peer and has_canonical_uid):
+                register_into(global_exact, global_ambiguous, uid, slug, allow_override=True)
+
+    return exact_slugs, global_exact, global_ambiguous, lang_exact, lang_ambiguous
+
+
+def build_note_lookup(
+    notes: Iterable[Any], *, preferred_lang: str | None = None
+) -> Callable[[str], str | None]:
+    """Build deterministic target-name resolver matching frontend wikilink resolution."""
+    exact_slugs, global_exact, global_ambiguous, lang_exact, lang_ambiguous = _build_lookup_tables(
+        notes
+    )
+    pref = (
+        preferred_lang.strip().lower()
+        if isinstance(preferred_lang, str) and preferred_lang.strip()
+        else None
+    )
 
     def resolve(target: str) -> str | None:
         clean = target.strip()
         if clean.startswith("/"):
             clean = clean[1:]
         key = normalize_lookup_key(clean)
-        if not key or key in ambiguous:
+        if not key:
             return None
-        return exact.get(key)
+        if pref == "en":
+            en_slug = exact_slugs.get(f"{key}--en")
+            if en_slug is not None:
+                return en_slug
+            en_table = lang_exact.get("en", {})
+            en_ambig = lang_ambiguous.get("en", set())
+            if key not in en_ambig and key in en_table:
+                return en_table[key]
+        elif pref:
+            p_table = lang_exact.get(pref, {})
+            p_ambig = lang_ambiguous.get(pref, set())
+            if key not in p_ambig and key in p_table:
+                return p_table[key]
+        if key in exact_slugs:
+            return exact_slugs[key]
+        if key in global_ambiguous:
+            return None
+        return global_exact.get(key)
 
     return resolve
 
@@ -106,6 +220,7 @@ def build_search_text(
         str(fm.get("title_fa") or ""),
         str(fm.get("title_en") or ""),
         str(fm.get("slogan_fa") or ""),
+        str(fm.get("slogan_en") or ""),
         " ".join(_str_list(fm.get("tags"))),
         " ".join(_str_list(fm.get("aliases"))),
         body,
@@ -193,11 +308,49 @@ async def reindex_all_notes(db: AsyncSession) -> dict[str, int]:
     if not notes:
         return {"notes": 0, "edges": 0}
 
-    resolve_slug = build_note_lookup(notes)
+    exact_slugs, global_exact, global_ambiguous, lang_exact, lang_ambiguous = _build_lookup_tables(
+        notes
+    )
+
+    def make_resolver(pref: str) -> Callable[[str], str | None]:
+        def resolve(target: str) -> str | None:
+            clean = target.strip()
+            if clean.startswith("/"):
+                clean = clean[1:]
+            key = normalize_lookup_key(clean)
+            if not key:
+                return None
+            if pref == "en":
+                en_slug = exact_slugs.get(f"{key}--en")
+                if en_slug is not None:
+                    return en_slug
+                en_table = lang_exact.get("en", {})
+                en_ambig = lang_ambiguous.get("en", set())
+                if key not in en_ambig and key in en_table:
+                    return en_table[key]
+            else:
+                p_table = lang_exact.get(pref, {})
+                p_ambig = lang_ambiguous.get(pref, set())
+                if key not in p_ambig and key in p_table:
+                    return p_table[key]
+            if key in exact_slugs:
+                return exact_slugs[key]
+            if key in global_ambiguous:
+                return None
+            return global_exact.get(key)
+
+        return resolve
+
+    resolvers = {"fa": make_resolver("fa"), "en": make_resolver("en")}
     slug_to_id = {note.slug: note.id for note in notes}
 
     total_edges = 0
     for note in notes:
-        total_edges += await sync_note_index(db, note, resolve_slug, slug_to_id)
+        fm = getattr(note, "frontmatter", None) or {}
+        raw_content = getattr(note, "current_content", None)
+        if not fm and raw_content and not is_ipynb_content(raw_content):
+            fm, _ = extract_frontmatter(raw_content)
+        locale = _note_locale(note, fm)
+        total_edges += await sync_note_index(db, note, resolvers[locale], slug_to_id)
 
     return {"notes": len(notes), "edges": total_edges}

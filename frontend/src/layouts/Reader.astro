@@ -14,11 +14,18 @@ import '@fontsource/vazirmatn/400.css';
 import '@fontsource/vazirmatn/500.css';
 import '@fontsource/vazirmatn/600.css';
 import '@fontsource/vazirmatn/700.css';
-import 'katex/dist/katex.min.css';
+import 'katex/dist/katex-swap.min.css';
 import '../styles/app.css';
 interface HeadingItem { depth: number; slug: string; text: string }
-interface Props { title: string; headings?: HeadingItem[]; documentPage?: boolean; hidePageHeading?: boolean }
-const {title,documentPage=false,hidePageHeading=false}=Astro.props;
+interface Props {
+  title: string;
+  headings?: HeadingItem[];
+  documentPage?: boolean;
+  hidePageHeading?: boolean;
+  noteLang?: 'fa' | 'en';
+  noteDir?: 'rtl' | 'ltr';
+}
+const { title, documentPage = false, hidePageHeading = false, noteLang, noteDir } = Astro.props;
 const tools=Astro.slots.has('tools');
 const note=tools||documentPage;
 const brandName = import.meta.env.PUBLIC_BRAND_NAME || process.env.PUBLIC_BRAND_NAME || process.env.SITE_TITLE || 'باغ ریاضی';
@@ -75,11 +82,14 @@ const siteDir = import.meta.env.PUBLIC_SITE_DIR || process.env.PUBLIC_SITE_DIR |
     </div>
   </div>
   <div data-editor-toolbar-slot></div>{note&&<div class="reading-progress" aria-hidden="true" data-reading-progress></div>}</div>
-  <div class="workspace-document">{!hidePageHeading&&<h1>{title}</h1>}<slot/></div>
+  <div class="workspace-document">{!hidePageHeading&&<h1 dir={noteDir} lang={noteLang}>{title}</h1>}<slot/></div>
 </main>
 {tools&&<aside id="workspace-study-tools" class="workspace-tools" aria-label="ابزارهای مطالعه"><slot name="tools"/></aside>}
 </div><Excalidraw/><Mermaid/><CanvasViewer/><Presentation/><CommandPalette client:load/>
 <script>
+ import 'katex/contrib/copy-tex';
+ import '../scripts/umko-tabs';
+ import '../scripts/umko-interactive';
  import { showToast } from '../scripts/toast';
  const openCmdk = () => {
   if (document.documentElement.dataset.cmdkReady !== 'true') {
@@ -203,9 +213,15 @@ const siteDir = import.meta.env.PUBLIC_SITE_DIR || process.env.PUBLIC_SITE_DIR |
   });
  }
  decorateDisplayMath();
+ function hydrateQuizzesIfPresent(){
+  if(document.querySelector('[data-umko-quiz]')){
+   void import('../components/quiz/mount-quiz').then(m=>m.observeQuizzes(document));
+  }
+ }
+ hydrateQuizzesIfPresent();
  const mathHost=document.querySelector('.workspace-document');
  if(mathHost){
-  const mathObserver=new MutationObserver(()=>decorateDisplayMath());
+  const mathObserver=new MutationObserver(()=>{decorateDisplayMath();hydrateQuizzesIfPresent();});
   mathObserver.observe(mathHost,{childList:true,subtree:true});
 
   mathHost.addEventListener('click',async(event)=>{

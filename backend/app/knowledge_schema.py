@@ -20,7 +20,10 @@ _CODE_AND_MATH_SPLIT_RE = re.compile(
     r"(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|\$\$[\s\S]*?\$\$|(?<!\\)\$[^\n$]+?(?<!\\)\$)"
 )
 _OBS_COMMENT_RE = re.compile(r"%%[\s\S]*?%%")
-_WIKILINK_RE = re.compile(r"(!?)\[\[([^\]\n]+)\]\]")
+_WIKILINK_RE = re.compile(r"(!?)\[\[([^\]\n]+)\]\](?:\{([^}\n]+)\})?")
+_TYPED_ATTR_RE = re.compile(
+    r"""([a-zA-Z_][a-zA-Z0-9_-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^,\s}]+))"""
+)
 _MEDIA_EXT_RE = re.compile(
     r"\.(pdf|mp3|wav|ogg|m4a|mp4|webm|ogv|canvas|png|jpe?g|gif|webp|svg)$", re.I
 )
@@ -142,11 +145,23 @@ def _strip_comments_outside_code(body: str) -> str:
     )
 
 
-def extract_wikilink_targets(body: str) -> list[str]:
-    """Extract clean note targets from body wikilinks/transclusions outside code & math."""
+def _parse_inline_rel(attrs_raw: str | None) -> str | None:
+    if not attrs_raw:
+        return None
+    for match in _TYPED_ATTR_RE.finditer(attrs_raw):
+        if match.group(1) != "rel":
+            continue
+        raw_rel = (match.group(2) or match.group(3) or match.group(4) or "").strip()
+        if raw_rel:
+            return raw_rel if raw_rel.startswith("rel_") else f"rel_{raw_rel}"
+    return None
+
+
+def extract_inline_wikilinks(body: str) -> list[tuple[str, str | None]]:
+    """Extract `(clean_target, normalized_rel_or_None)` pairs outside code & math."""
     cleaned_body = _strip_comments_outside_code(body)
     parts = _CODE_AND_MATH_SPLIT_RE.split(cleaned_body)
-    targets: list[str] = []
+    links: list[tuple[str, str | None]] = []
     for idx in range(0, len(parts), 2):
         chunk = parts[idx]
         if not chunk:
@@ -158,8 +173,14 @@ def extract_wikilink_targets(body: str) -> list[str]:
                 continue
             if is_embed and _MEDIA_EXT_RE.search(clean_target):
                 continue
-            targets.append(clean_target)
-    return targets
+            rel_type = _parse_inline_rel(match.group(3))
+            links.append((clean_target, rel_type))
+    return links
+
+
+def extract_wikilink_targets(body: str) -> list[str]:
+    """Extract clean note targets from body wikilinks/transclusions outside code & math."""
+    return [target for target, _ in extract_inline_wikilinks(body)]
 
 
 def extract_note_edges(
@@ -193,11 +214,15 @@ def extract_note_edges(
                 edges.append(triple)
 
     _, body = extract_frontmatter(markdown)
-    for target in extract_wikilink_targets(body):
+    for target, inline_rel in extract_inline_wikilinks(body):
         resolved = resolve_slug(target)
         if not resolved or resolved == current_slug:
             continue
-        triple = (resolved, "wikilink", "wikilink")
+        triple = (
+            (resolved, inline_rel, "inline")
+            if inline_rel
+            else (resolved, "wikilink", "wikilink")
+        )
         if triple not in seen:
             seen.add(triple)
             edges.append(triple)

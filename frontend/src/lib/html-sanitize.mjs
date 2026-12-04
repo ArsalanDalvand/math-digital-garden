@@ -10,6 +10,9 @@ const VOID_TAGS = new Set(['br', 'hr', 'wbr']);
 const ALLOWED_TAGS = new Set([
   'a',
   'abbr',
+  'annotation',
+  'article',
+  'aside',
   'b',
   'bdi',
   'bdo',
@@ -39,6 +42,26 @@ const ALLOWED_TAGS = new Set([
   'kbd',
   'li',
   'mark',
+  'math',
+  'mfrac',
+  'mi',
+  'mn',
+  'mo',
+  'mover',
+  'mroot',
+  'mrow',
+  'ms',
+  'mspace',
+  'msqrt',
+  'msub',
+  'msubsup',
+  'msup',
+  'mtable',
+  'mtd',
+  'mtext',
+  'mtr',
+  'munder',
+  'munderover',
   'ol',
   'p',
   'pre',
@@ -46,6 +69,8 @@ const ALLOWED_TAGS = new Set([
   'rt',
   'ruby',
   's',
+  'section',
+  'semantics',
   'small',
   'span',
   'strong',
@@ -60,7 +85,74 @@ const ALLOWED_TAGS = new Set([
   'tr',
   'u',
   'ul',
+  'umko-tabs',
   'wbr',
+]);
+
+const ALLOWED_ROLES = new Set([
+  'button',
+  'group',
+  'heading',
+  'note',
+  'region',
+  'status',
+  'tab',
+  'tablist',
+  'tabpanel',
+]);
+
+const ALLOWED_DATA_ATTRS = new Set([
+  'data-uses',
+  'data-proves',
+  'data-cites',
+  'data-distractor',
+  'data-reason',
+  'data-hyp-id',
+  'data-goal-id',
+  'data-ce',
+  'data-answer',
+  'data-hint',
+  'data-lab',
+  'data-set',
+  'data-ratio',
+  'data-sticky',
+  'data-qc-choice',
+]);
+
+/**
+ * Convert a HAST camelCase `data*` property key (e.g. `dataHypId`) to kebab-case (`data-hyp-id`).
+ * @param {string} key
+ * @returns {string}
+ */
+function hastDataKeyToKebab(key) {
+  if (key.startsWith('data-')) return key.toLowerCase();
+  if (!key.startsWith('data') || key.length <= 4) return '';
+  return key.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
+}
+
+const MATHML_TAGS = new Set([
+  'annotation',
+  'math',
+  'mfrac',
+  'mi',
+  'mn',
+  'mo',
+  'mover',
+  'mroot',
+  'mrow',
+  'ms',
+  'mspace',
+  'msqrt',
+  'msub',
+  'msubsup',
+  'msup',
+  'mtable',
+  'mtd',
+  'mtext',
+  'mtr',
+  'munder',
+  'munderover',
+  'semantics',
 ]);
 
 /**
@@ -129,6 +221,9 @@ function sanitizeElementProperties(props, tag) {
     return out;
   }
 
+  if (typeof props.id === 'string' && /^[a-zA-Z][a-zA-Z0-9_:-]{0,127}$/.test(props.id.trim())) {
+    out.id = props.id.trim();
+  }
   if (typeof props.dir === 'string' && ['ltr', 'rtl', 'auto'].includes(props.dir.toLowerCase())) {
     out.dir = props.dir.toLowerCase();
   }
@@ -138,11 +233,72 @@ function sanitizeElementProperties(props, tag) {
   if (typeof props.title === 'string' && props.title.trim()) {
     out.title = props.title.trim().slice(0, 200);
   }
+  if (typeof props.role === 'string' && ALLOWED_ROLES.has(props.role.trim().toLowerCase())) {
+    out.role = props.role.trim().toLowerCase();
+  }
+  if (props.hidden !== undefined && props.hidden !== false) {
+    out.hidden = true;
+  }
+  for (const [camelKey, kebabKey] of [
+    ['ariaHidden', 'aria-hidden'],
+    ['ariaExpanded', 'aria-expanded'],
+    ['ariaPressed', 'aria-pressed'],
+    ['ariaSelected', 'aria-selected'],
+  ]) {
+    const rawVal = props[camelKey] ?? props[kebabKey];
+    if (rawVal === 'true' || rawVal === 'false' || typeof rawVal === 'boolean') {
+      out[camelKey] = String(rawVal);
+    }
+  }
+  const ariaLiveRaw = props.ariaLive ?? props['aria-live'];
+  if (typeof ariaLiveRaw === 'string' && ['polite', 'assertive', 'off'].includes(ariaLiveRaw.trim().toLowerCase())) {
+    out.ariaLive = ariaLiveRaw.trim().toLowerCase();
+  }
+  const ariaLabelRaw = props.ariaLabel ?? props['aria-label'];
+  if (typeof ariaLabelRaw === 'string' && ariaLabelRaw.trim()) {
+    out.ariaLabel = ariaLabelRaw.trim().slice(0, 200);
+  }
   if (Array.isArray(props.className)) {
     const safeClasses = props.className
       .map((c) => String(c).trim())
       .filter((c) => /^[a-zA-Z0-9_-]+$/.test(c));
     if (safeClasses.length) out.className = safeClasses;
+  }
+  if (tag === 'button') {
+    if (typeof props.type === 'string' && props.type.trim().toLowerCase() === 'button') {
+      out.type = 'button';
+    }
+  }
+
+  for (const [propKey, propVal] of Object.entries(props)) {
+    if (!propKey.startsWith('data')) continue;
+    const kebab = hastDataKeyToKebab(propKey);
+    if (!kebab) continue;
+    if (!ALLOWED_DATA_ATTRS.has(kebab) && !/^data-umko-[a-z0-9-]+$/.test(kebab)) continue;
+    if (typeof propVal === 'string' || typeof propVal === 'number' || typeof propVal === 'boolean') {
+      out[kebab] = String(propVal).slice(0, 500);
+    }
+  }
+
+  if (tag === 'math') {
+    if (props.xmlns === 'http://www.w3.org/1998/Math/MathML') {
+      out.xmlns = props.xmlns;
+    }
+    if (typeof props.display === 'string' && ['block', 'inline'].includes(props.display.toLowerCase())) {
+      out.display = props.display.toLowerCase();
+    }
+  } else if (tag === 'annotation') {
+    if (
+      typeof props.encoding === 'string' &&
+      ['application/x-tex', 'text/plain'].includes(props.encoding.trim())
+    ) {
+      out.encoding = props.encoding.trim();
+    }
+  }
+  if (MATHML_TAGS.has(tag)) {
+    if (typeof props.mathvariant === 'string' && /^[a-z-]+$/.test(props.mathvariant.trim())) {
+      out.mathvariant = props.mathvariant.trim();
+    }
   }
 
   if (tag === 'a') {

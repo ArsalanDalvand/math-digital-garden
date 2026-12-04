@@ -220,6 +220,7 @@ if (root) {
   const link = (label: string, href: string, highlightQuery = '') => {
     const a = document.createElement('a'),
       text = document.createElement('span');
+    text.dir = 'auto';
     appendHighlightedLabel(text, label, highlightQuery);
     a.href = href;
     a.title = label;
@@ -237,6 +238,7 @@ if (root) {
       text = document.createElement('span'),
       children = document.createElement('div');
     details.dataset.folderPath = pathKey;
+    text.dir = 'auto';
     appendHighlightedLabel(text, label, highlightQuery);
     summary.append(icon('caret'), icon('folder'), text);
     if (typeof count === 'number' && count > 0) {

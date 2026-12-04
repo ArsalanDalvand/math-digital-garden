@@ -13,7 +13,7 @@ export function parseGeoGebra(raw,assets=[]) {
   for(const key of ['commands','explain'])if(!Array.isArray(config[key]) || config[key].length>100 || !config[key].every(/** @param {unknown} c */ c=>typeof c==='string' && c.length<=2000))throw new Error('Invalid list');
   if(typeof config.caption!=='string' || config.caption.length>500)throw new Error('Invalid caption');
   const booleans=['showToolBar','showAlgebraInput','showMenuBar','showToolBarHelp','allowStyleBar','enableUndoRedo','showZoomButtons','showFullscreenButton','showAnimationButton','showResetIcon','showSuggestionButtons','showStartTooltip','playButton','enableRightClick','enableLabelDrags','enableShiftDragZoom','preventFocus','transparentGraphics','randomize','enable3d','enableCAS','textmode'];
-  const strings=['perspective','customToolBar','language','country','rounding','algebraInputPosition','keyboardType'];
+  const strings=['id','perspective','customToolBar','language','country','rounding','algebraInputPosition','keyboardType'];
   const allowed=new Set(['appName','width','height','caption','commands','explain','materialId','ggbBase64','filename',...booleans,...strings]);
   for(const key of Object.keys(config)){
     if(!allowed.has(key))throw new Error('Unsupported GeoGebra setting: '+key);
