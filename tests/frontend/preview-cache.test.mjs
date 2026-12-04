@@ -36,3 +36,45 @@ test('separate callouts, folded and nested content render; code is excluded',asy
  assert.match(await renderMarkdown(blocks[1].raw),/data-callout-type="tip"/);
  assert.match(await renderMarkdown(blocks[1].raw),/data-callout-type="note"/);
 });
+
+test('previewBlocks captures UMKO v2.0 containers and interactive fences while ignoring fenced code examples', () => {
+  const raw = [
+    ':::pitfall[برداشت نادرست]{#pitfall}',
+    'متن توضیحی **مهم** دربارهٔ یای شمولی.',
+    ':::',
+    '',
+    ':::::proof[برهان]{foldable}',
+    '::::step[گام اول]{uses="H1"}',
+    ':::warrant[توجیه]',
+    'استدلال داخلی.',
+    ':::',
+    '::::',
+    ':::::',
+    '',
+    ':::quick-check[آیا درست است؟]{answer="true"}',
+    'بله.',
+    ':::',
+    '',
+    '```md',
+    ':::pitfall[داخل کد]',
+    'نباید رندر شود',
+    ':::',
+    '```',
+    '',
+    '```quiz',
+    'id: q1',
+    'prompt: "test"',
+    '```',
+  ].join('\n');
+
+  const blocks = previewBlocks(raw);
+  assert.equal(blocks.length, 4);
+  assert.ok(blocks[0].raw.startsWith(':::pitfall'));
+  assert.ok(blocks[1].raw.startsWith(':::::proof'));
+  assert.ok(blocks[1].raw.endsWith(':::::'));
+  assert.ok(blocks[2].raw.startsWith(':::quick-check'));
+  assert.ok(blocks[3].raw.startsWith('```quiz'));
+  for (const b of blocks) {
+    assert.equal(raw.slice(b.from, b.to), b.raw);
+  }
+});

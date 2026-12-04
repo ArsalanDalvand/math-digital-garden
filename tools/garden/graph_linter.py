@@ -969,9 +969,13 @@ def lint_vault(
             for ch in cdoc.get("chapters") or []:
                 if not isinstance(ch, dict):
                     continue
-                for key in ("handout", "cheatsheet"):
+                for key in ("handout", "cheatsheet", "book_entry"):
                     if ch.get(key):
                         refs_to_check.append(str(ch[key]))
+                for grp in ch.get("groups") or []:
+                    if isinstance(grp, dict):
+                        for atom_slug in grp.get("atoms") or []:
+                            refs_to_check.append(str(atom_slug))
                 for atom_slug in ch.get("atoms") or []:
                     refs_to_check.append(str(atom_slug))
             for slug_ref in refs_to_check:

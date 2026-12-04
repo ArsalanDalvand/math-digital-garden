@@ -8,7 +8,23 @@ import {
   stripWikiBrackets,
 } from '../lib/pipeline/wikilink-utils.mjs';
 import { renderInlineMathHtml, filterDisplayTags } from '../lib/inline-katex.mjs';
+import { Bookmark, CheckCircle2, Clock, EyeOff, Printer } from 'lucide-react';
 import { UMKO_KINDS, UMKO_SUBTYPES, UMKO_LEVELS, UMKO_TRACKS, UMKO_STATUSES } from '../lib/umko.mjs';
+
+interface ReadingContext {
+  bookLabel?: string;
+  bookSlug?: string;
+  chapterLabel?: string;
+  groupLabel?: string;
+  index?: number;
+  total?: number;
+  chapterIndex?: number;
+  chapterTotal?: number;
+  bookEntrySlug?: string;
+  chapterEntrySlug?: string;
+  nextSlug?: string;
+  nextTitle?: string;
+}
 
 interface Props {
   note: IndexedNote;
@@ -17,9 +33,20 @@ interface Props {
   noteLang?: 'fa' | 'en';
   noteDir?: 'rtl' | 'ltr';
   peerSlug?: string;
+  readingContext?: ReadingContext | null;
+  readingMinutes?: number;
 }
 
-const { note, bySlug, statusText, noteLang, noteDir, peerSlug = '' } = Astro.props;
+const {
+  note,
+  bySlug,
+  statusText,
+  noteLang,
+  noteDir,
+  peerSlug = '',
+  readingContext = null,
+  readingMinutes = 0,
+} = Astro.props;
 const safeNote = note ?? ({} as Partial<IndexedNote>);
 const lang: 'fa' | 'en' = noteLang ?? detectNoteLang(safeNote);
 const dir: 'rtl' | 'ltr' = noteDir ?? (lang === 'en' ? 'ltr' : 'rtl');
@@ -120,6 +147,59 @@ const hasSecondaryMeta =
   lang={lang}
   aria-label={isEn ? 'Note metadata' : 'مشخصات علمی یادداشت'}
 >
+  {readingContext?.bookLabel && (
+    <nav class="note-book-trail" aria-label={isEn ? 'Reading location' : 'موقعیت در کتاب'}>
+      <div class="note-trail-crumbs">
+        {readingContext.bookEntrySlug && readingContext.bookEntrySlug !== safeNote.slug ? (
+          <a class="note-trail-link" href={noteHref(readingContext.bookEntrySlug)}>
+            {readingContext.bookLabel}
+          </a>
+        ) : (
+          <span class="note-trail-current">{readingContext.bookLabel}</span>
+        )}
+        {readingContext.chapterLabel && (
+          <>
+            <span class="note-trail-sep" aria-hidden="true">›</span>
+            {readingContext.chapterEntrySlug && readingContext.chapterEntrySlug !== safeNote.slug ? (
+              <a class="note-trail-link" href={noteHref(readingContext.chapterEntrySlug)}>
+                {readingContext.chapterLabel}
+              </a>
+            ) : (
+              <span class="note-trail-current">{readingContext.chapterLabel}</span>
+            )}
+          </>
+        )}
+        {readingContext.groupLabel && (
+          <>
+            <span class="note-trail-sep" aria-hidden="true">›</span>
+            <span class="note-trail-group">{readingContext.groupLabel}</span>
+          </>
+        )}
+      </div>
+      <div class="note-trail-meta">
+        {typeof readingContext.chapterTotal === 'number' &&
+          readingContext.chapterTotal > 0 &&
+          typeof readingContext.chapterIndex === 'number' &&
+          readingContext.chapterIndex >= 0 && (
+            <span class="note-trail-pill">
+              {isEn
+                ? `Sec ${readingContext.chapterIndex + 1} of ${readingContext.chapterTotal}`
+                : `بخش ${(readingContext.chapterIndex + 1).toLocaleString('fa-IR')} از ${readingContext.chapterTotal.toLocaleString('fa-IR')}`}
+            </span>
+          )}
+        {readingMinutes > 0 && (
+          <span class="note-trail-pill note-trail-time">
+            <Clock size={12} aria-hidden="true" />
+            <span>
+              {isEn
+                ? `~${readingMinutes} min read`
+                : `~${readingMinutes.toLocaleString('fa-IR')} دقیقه مطالعه`}
+            </span>
+          </span>
+        )}
+      </div>
+    </nav>
+  )}
   <div class="note-header-bar">
     <div class="note-core-badges">
       {kindInfo && (
@@ -163,9 +243,47 @@ const hasSecondaryMeta =
           )}
         </nav>
       )}
-      <span class="note-status">{resolvedStatusText}</span>
+      {(!statusKey || statusKey === 'canonical' || !statusInfo) && (
+        <span class="note-status">{resolvedStatusText}</span>
+      )}
     </div>
   </div>
+
+  {subtypeKey !== 'roadmap' && (
+    <div
+      class="note-study-bar"
+      data-study-bar
+      data-note-slug={safeNote.slug}
+      data-note-title={safeNote.title}
+      data-note-lang={noteLang}
+      data-book-slug={readingContext?.bookSlug ?? safeNote.book_slug ?? ''}
+      data-book-label={readingContext?.bookLabel ?? ''}
+      data-chapter-label={readingContext?.chapterLabel ?? ''}
+      data-next-slug={readingContext?.nextSlug ?? ''}
+      data-next-title={readingContext?.nextTitle ?? ''}
+      data-pager-index={typeof readingContext?.index === 'number' ? String(readingContext.index) : '-1'}
+      data-pager-total={typeof readingContext?.total === 'number' ? String(readingContext.total) : '0'}
+      role="group"
+      aria-label={isEn ? 'Study controls' : 'ابزارهای مطالعه'}
+    >
+      <button type="button" class="study-btn" data-study-read aria-pressed="false">
+        <CheckCircle2 size={14} aria-hidden="true" />
+        <span>{isEn ? 'Mark Read' : 'خوانده شد'}</span>
+      </button>
+      <button type="button" class="study-btn" data-study-bookmark aria-pressed="false">
+        <Bookmark size={14} aria-hidden="true" />
+        <span>{isEn ? 'Exam Bookmark' : 'مرور شب امتحان'}</span>
+      </button>
+      <button type="button" class="study-btn" data-study-drill aria-pressed="false">
+        <EyeOff size={14} aria-hidden="true" />
+        <span>{isEn ? 'Exam Drill' : 'حالت خودآزمایی'}</span>
+      </button>
+      <button type="button" class="study-btn" data-study-print>
+        <Printer size={14} aria-hidden="true" />
+        <span>{isEn ? 'Print / PDF' : 'چاپ / PDF'}</span>
+      </button>
+    </div>
+  )}
 
   {statusKey === 'deprecated' && (
     <div class="note-deprecated-alert" role="alert">
@@ -286,6 +404,69 @@ const hasSecondaryMeta =
     display: flex;
     flex-direction: column;
     gap: 0.625rem;
+  }
+
+  .note-book-trail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem 0.75rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px dashed var(--border);
+    font-size: 0.76rem;
+    color: var(--muted-foreground);
+  }
+
+  .note-trail-crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 0;
+  }
+
+  .note-trail-link {
+    color: var(--primary-text);
+    text-decoration: none;
+    font-weight: 600;
+  }
+
+  .note-trail-link:hover {
+    text-decoration: underline;
+  }
+
+  .note-trail-current,
+  .note-trail-group {
+    font-weight: 500;
+    color: var(--foreground);
+  }
+
+  .note-trail-sep {
+    color: var(--border-strong);
+    user-select: none;
+  }
+
+  .note-trail-meta {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-inline-start: auto;
+  }
+
+  .note-trail-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.1rem 0.48rem;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted-foreground);
+    font-size: 0.72rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
   }
 
   .note-header-bar {
@@ -491,5 +672,62 @@ const hasSecondaryMeta =
   .note-tag:hover {
     background: var(--surface-hover);
     text-decoration: underline;
+  }
+
+  .note-study-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    padding-top: 0.25rem;
+    border-top: 1px dashed var(--border);
+  }
+
+  .study-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 30px;
+    padding: 0.22rem 0.65rem;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted-foreground);
+    font-family: inherit;
+    font-size: 0.77rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  }
+
+  .study-btn:hover {
+    background: var(--surface-hover);
+    color: var(--foreground);
+  }
+
+  .study-btn:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+
+  .study-btn[data-study-read][aria-pressed='true'] {
+    background: color-mix(in oklch, oklch(0.62 0.16 148) 14%, var(--surface));
+    border-color: color-mix(in oklch, oklch(0.62 0.16 148) 45%, var(--border));
+    color: var(--foreground);
+    font-weight: 600;
+  }
+
+  .study-btn[data-study-bookmark][aria-pressed='true'] {
+    background: color-mix(in oklch, oklch(0.76 0.15 78) 16%, var(--surface));
+    border-color: color-mix(in oklch, oklch(0.76 0.15 78) 48%, var(--border));
+    color: var(--foreground);
+    font-weight: 600;
+  }
+
+  .study-btn[data-study-drill][aria-pressed='true'] {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary-text);
+    font-weight: 600;
   }
 </style>

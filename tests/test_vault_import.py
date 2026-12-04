@@ -348,3 +348,167 @@ def test_vault_scanner_parses_umko_v2_course_yaml_bilingual_fa_and_en(tmp_path):
     assert ov_plain["render_meta"]["peer_slug"] == ""
 
 
+def test_course_yaml_supports_groups_book_override_and_skip_in_pager(tmp_path):
+    """Chapters support sub-groups, standalone book overrides, and embedded-proof flags."""
+    from backend.app import manage
+
+    root = tmp_path / "fa"
+    root.mkdir()
+    (root / "course.yaml").write_text(
+        "schema_version: 2.0.0\n"
+        "course_slug: foundations-to-topology\n"
+        "title_fa: مبانی\n"
+        'lang: "fa"\n'
+        'overview: "overview"\n'
+        "chapters:\n"
+        "  - id: ch01-logic\n"
+        "    title_fa: فصل ۱\n"
+        "    atoms:\n"
+        "      - intro\n"
+        "  - id: ch08-rudin\n"
+        "    book_slug: baby-rudin\n"
+        '    book_title_fa: "اصول آنالیز ریاضی (والتر رودین)"\n'
+        "    book_entry: rudin-overview\n"
+        "    title_fa: فصل ۲ توپولوژی\n"
+        "    handout: ch08-handout\n"
+        "    groups:\n"
+        "      - id: g1-compactness\n"
+        '        title_fa: "۲.۳۱ تا ۲.۴۲ — فشردگی"\n'
+        "        atoms:\n"
+        "          - theorem-hb\n"
+        "          - proof-hb\n",
+        encoding="utf-8",
+    )
+    (root / "overview.md").write_text(
+        "---\nuid: MK-OV1000\nslug: overview\nlang: fa\ntitle_fa: نقشه\n---\n",
+        encoding="utf-8",
+    )
+    (root / "rudin-overview.md").write_text(
+        "---\nuid: MK-ROV100\nslug: rudin-overview\nlang: fa\ntitle_fa: نقشه رودین\n---\n",
+        encoding="utf-8",
+    )
+    ch1 = root / "ch01-logic"
+    ch1.mkdir()
+    (ch1 / "intro.md").write_text(
+        "---\nuid: MK-IN1000\nslug: intro\nlang: fa\ntitle_fa: مقدمه\n---\n",
+        encoding="utf-8",
+    )
+    ch8 = root / "ch08-rudin"
+    ch8.mkdir()
+    (ch8 / "ch08-handout.md").write_text(
+        "---\nuid: MK-H80000\nslug: ch08-handout\nlang: fa\n"
+        "kind: collection\ntitle_fa: درسنامه\n---\n",
+        encoding="utf-8",
+    )
+    (ch8 / "theorem-hb.md").write_text(
+        "---\nuid: MK-TH8000\nslug: theorem-hb\nlang: fa\nkind: assertion\ntitle_fa: قضیه\n---\n",
+        encoding="utf-8",
+    )
+    (ch8 / "proof-hb.md").write_text(
+        "---\nuid: MK-PR8000\nslug: proof-hb\nlang: fa\n"
+        "kind: proof\ntitle_fa: برهان\nrel_proves:\n  - theorem-hb\n---\n",
+        encoding="utf-8",
+    )
+
+    scanned = {n["slug"]: n for n in manage.scan_vault(root, "ftt")}
+    assert scanned["intro"]["book_slug"] == "foundations-to-topology"
+    assert scanned["rudin-overview"]["book_slug"] == "baby-rudin"
+    assert scanned["rudin-overview"]["render_meta"]["nav"]["is_entry"] is True
+    assert scanned["ch08-handout"]["book_slug"] == "baby-rudin"
+    assert scanned["ch08-handout"]["render_meta"]["nav"]["ranks"] == [0, 0]
+
+    thm = scanned["theorem-hb"]
+    assert thm["book_slug"] == "baby-rudin"
+    assert thm["relative_path"] == "baby-rudin/ch08-rudin/g1-compactness/theorem-hb.md"
+    assert thm["render_meta"]["nav"]["ranks"] == [0, 1, 0]
+    grp_titles = thm["render_meta"]["nav"]["folder_titles"]
+    assert grp_titles["ch08-rudin/g1-compactness"] == "۲.۳۱ تا ۲.۴۲ — فشردگی"
+    assert thm["render_meta"]["nav"]["skip_in_pager"] is False
+
+    prf = scanned["proof-hb"]
+    assert prf["render_meta"]["kind"] == "proof"
+    assert prf["render_meta"]["nav"]["skip_in_pager"] is True
+
+
+async def test_import_vault_update_relocates_note_by_slug_when_book_or_path_changes(
+    tmp_path, monkeypatch, capsys
+):
+    """Moving a note to a new book_slug/relative_path keeps its row/id/slug with 0 conflicts."""
+    import json
+
+    manage = importlib.import_module("backend.app.manage")
+    monkeypatch.setattr(manage, "__file__", str(tmp_path / "backend/app/manage.py"))
+    (tmp_path / "frontend/src/lib").mkdir(parents=True)
+
+    root = tmp_path / "fa"
+    root.mkdir()
+    (root / "course.yaml").write_text(
+        "schema_version: 2.0.0\n"
+        "course_slug: foundations-to-topology\n"
+        "title_fa: مبانی\n"
+        'lang: "fa"\n'
+        "chapters:\n"
+        "  - id: ch08-rudin\n"
+        "    book_slug: baby-rudin\n"
+        '    book_title_fa: "اصول آنالیز ریاضی (والتر رودین)"\n'
+        "    title_fa: توپولوژی\n"
+        "    groups:\n"
+        "      - id: g1\n"
+        "        title_fa: گروه اول\n"
+        "        atoms:\n"
+        "          - theorem-hb\n",
+        encoding="utf-8",
+    )
+    ch8 = root / "ch08-rudin"
+    ch8.mkdir()
+    raw = "---\nuid: MK-TH8000\nslug: theorem-hb\nlang: fa\ntitle_fa: قضیه\n---\n"
+    (ch8 / "theorem-hb.md").write_text(raw, encoding="utf-8")
+
+    fixed_id = uuid4()
+    existing = SimpleNamespace(
+        id=fixed_id,
+        slug="theorem-hb",
+        title="قضیه",
+        book_slug="foundations-to-topology",
+        chapter_slug="ch08-rudin",
+        relative_path="foundations-to-topology/ch08-rudin/theorem-hb.md",
+        current_content=raw,
+        current_hash=sha256(raw.encode()).hexdigest(),
+        render_meta={},
+        updated_at=None,
+    )
+
+    class FakeRelocDB:
+        def __init__(self):
+            self.calls = 0
+
+        async def scalar(self, query):
+            self.calls += 1
+            # First lookup by relative_path misses; second lookup by slug finds existing row.
+            return None if self.calls == 1 else existing
+
+        async def commit(self):
+            pass
+
+    async def fake_session():
+        yield FakeRelocDB()
+
+    monkeypatch.setattr(manage, "get_session", fake_session)
+    await manage.run(
+        Namespace(
+            command="import-vault",
+            path=str(root),
+            prefix="ftt",
+            book="",
+            update=True,
+        )
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["conflicts"] == 0
+    assert payload["updated"] == 1
+    assert existing.id == fixed_id
+    assert existing.book_slug == "baby-rudin"
+    assert existing.relative_path == "baby-rudin/ch08-rudin/g1/theorem-hb.md"
+
+
+

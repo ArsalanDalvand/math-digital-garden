@@ -1,4 +1,5 @@
 import { escapeHtml } from './canvas-sanitize.mjs';
+import { renderInlineMathHtml } from './inline-katex.mjs';
 
 /** @type {Record<string, string>} */
 const BOOK_LABELS = {
@@ -6,6 +7,10 @@ const BOOK_LABELS = {
   'axler-linear-algebra-done-right': 'جبر خطی آکسلر',
   'abstract-algebra': 'جبر مجرد و ماتریس‌ها',
   'abstract-algebra-and-matrices': 'جبر مجرد و ماتریس‌ها',
+  'foundations-to-topology': 'مبانی منطق، برهان و نظریهٔ مجموعه‌ها',
+  'foundations-to-topology-en': 'Foundations: Logic, Proofs & Set Theory (EN)',
+  'baby-rudin': 'اصول آنالیز ریاضی (والتر رودین)',
+  'baby-rudin-en': 'Principles of Mathematical Analysis (Rudin)',
 };
 
 /**
@@ -28,6 +33,13 @@ export function bookDisplayLabel(bookSlug) {
 export function stripInlineMarkdown(text) {
   if (!text || typeof text !== 'string') return '';
   return text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/~~~[\s\S]*?~~~/g, ' ')
+    .replace(/:{2,}[a-zA-Z0-9_-]+(?:\[([^\]]*)\])?(?:\{[^}]*\})?/g, (_m, title) =>
+      title ? `${title}: ` : ' ',
+    )
+    .replace(/(?:^|\s):{2,}(?=\s|$)/g, ' ')
+    .replace(/:(?:hyp|goal|step|def|cite|param|cloze|ref|warrant)\[([^\]]+)\](?:\{[^}]*\})?/g, '$1')
     .replace(/\[![a-zA-Z0-9_-]+\][+-]?/g, '')
     .replace(/(?:^|\s)#{1,6}\s+/g, ' ')
     .replace(/(?:^|\s)>\s+/g, ' ')
@@ -69,32 +81,16 @@ function buildNormalizedIndexMap(text) {
 }
 
 /**
- * Strip markdown, HTML-escape unsafe markup, and highlight matching query terms cleanly.
- * @param {string | undefined | null} snippet
- * @param {string | undefined | null} query
+ * Highlight normalized query terms inside a plain-text prose segment (outside math formulas).
+ * @param {string} segment
+ * @param {string[]} searchTerms
  * @returns {string}
  */
-export function formatSearchSnippetHtml(snippet, query = '') {
-  const plain = stripInlineMarkdown(snippet);
-  if (!plain) return '';
+function highlightPlainSegment(segment, searchTerms) {
+  if (!segment) return '';
+  if (!searchTerms.length) return escapeHtml(segment);
 
-  const cleanQuery = typeof query === 'string' ? query.trim() : '';
-  if (!cleanQuery) return escapeHtml(plain);
-
-  const { norm: normText, map } = buildNormalizedIndexMap(plain);
-  const fullPhrase = buildNormalizedIndexMap(cleanQuery).norm.trim();
-  const words = cleanQuery
-    .split(/\s+/u)
-    .map((w) => buildNormalizedIndexMap(w).norm.trim())
-    .filter((w) => w.length >= 2);
-
-  const searchTerms = [];
-  if (fullPhrase.length >= 2) searchTerms.push(fullPhrase);
-  for (const w of words) {
-    if (!searchTerms.includes(w)) searchTerms.push(w);
-  }
-  if (!searchTerms.length) return escapeHtml(plain);
-
+  const { norm: normText, map } = buildNormalizedIndexMap(segment);
   /** @type {Array<[number, number]>} */
   const ranges = [];
   for (const term of searchTerms) {
@@ -103,13 +99,13 @@ export function formatSearchSnippetHtml(snippet, query = '') {
       const idx = normText.indexOf(term, from);
       if (idx === -1) break;
       const startOrig = map[idx];
-      const endOrig = (map[idx + term.length - 1] ?? plain.length - 1) + 1;
+      const endOrig = (map[idx + term.length - 1] ?? segment.length - 1) + 1;
       ranges.push([startOrig, endOrig]);
       from = idx + term.length;
     }
   }
 
-  if (!ranges.length) return escapeHtml(plain);
+  if (!ranges.length) return escapeHtml(segment);
 
   ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
   /** @type {Array<[number, number]>} */
@@ -126,24 +122,67 @@ export function formatSearchSnippetHtml(snippet, query = '') {
   let html = '';
   let cursor = 0;
   for (const [s, e] of merged) {
-    if (s > cursor) html += escapeHtml(plain.slice(cursor, s));
-    html += `<mark class="search-hit">${escapeHtml(plain.slice(s, e))}</mark>`;
+    if (s > cursor) html += escapeHtml(segment.slice(cursor, s));
+    html += `<mark class="search-hit">${escapeHtml(segment.slice(s, e))}</mark>`;
     cursor = e;
   }
-  if (cursor < plain.length) html += escapeHtml(plain.slice(cursor));
+  if (cursor < segment.length) html += escapeHtml(segment.slice(cursor));
+  return html;
+}
+
+const SNIPPET_INLINE_MATH_RE = /(?<!\\)\$(?:\\.|[^$\n\\])+?(?<!\\)\$/g;
+
+/**
+ * Strip markdown, render inline LaTeX formulas, escape unsafe markup, and highlight query terms.
+ * @param {string | undefined | null} snippet
+ * @param {string | undefined | null} query
+ * @returns {string}
+ */
+export function formatSearchSnippetHtml(snippet, query = '') {
+  const plain = stripInlineMarkdown(snippet);
+  if (!plain) return '';
+
+  const cleanQuery = typeof query === 'string' ? query.trim() : '';
+  const searchTerms = [];
+  if (cleanQuery) {
+    const fullPhrase = buildNormalizedIndexMap(cleanQuery).norm.trim();
+    const words = cleanQuery
+      .split(/\s+/u)
+      .map((w) => buildNormalizedIndexMap(w).norm.trim())
+      .filter((w) => w.length >= 2);
+    if (fullPhrase.length >= 2) searchTerms.push(fullPhrase);
+    for (const w of words) {
+      if (!searchTerms.includes(w)) searchTerms.push(w);
+    }
+  }
+
+  let html = '';
+  let lastIndex = 0;
+  SNIPPET_INLINE_MATH_RE.lastIndex = 0;
+  for (const match of plain.matchAll(SNIPPET_INLINE_MATH_RE)) {
+    const start = match.index ?? 0;
+    if (start > lastIndex) {
+      html += highlightPlainSegment(plain.slice(lastIndex, start), searchTerms);
+    }
+    html += renderInlineMathHtml(match[0]);
+    lastIndex = start + match[0].length;
+  }
+  if (lastIndex < plain.length) {
+    html += highlightPlainSegment(plain.slice(lastIndex), searchTerms);
+  }
   return html;
 }
 
 /**
  * Build `/search?...` URL with one filter parameter removed and pagination reset.
- * @param {{ q?: string; book?: string; kind?: string; track?: string; tag?: string }} params
- * @param {'q' | 'book' | 'kind' | 'track' | 'tag'} removeKey
+ * @param {{ q?: string; book?: string; kind?: string; track?: string; tag?: string; lang?: string }} params
+ * @param {'q' | 'book' | 'kind' | 'track' | 'tag' | 'lang'} removeKey
  * @returns {string}
  */
 export function buildSearchFilterHref(params, removeKey) {
   const next = new URLSearchParams();
-  /** @type {Array<'q' | 'book' | 'kind' | 'track' | 'tag'>} */
-  const keys = ['q', 'book', 'kind', 'track', 'tag'];
+  /** @type {Array<'q' | 'book' | 'kind' | 'track' | 'tag' | 'lang'>} */
+  const keys = ['q', 'book', 'kind', 'track', 'tag', 'lang'];
   for (const key of keys) {
     if (key === removeKey) continue;
     const val = params[key];

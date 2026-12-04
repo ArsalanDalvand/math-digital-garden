@@ -43,3 +43,4 @@ logs/
 
 
 frontend/public/excalidraw/
+frontend/public/downloads/*.pdf

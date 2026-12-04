@@ -188,6 +188,15 @@ def load_course_manifest(root: Path) -> dict[str, Any] | None:
     raw_lang = str(parsed.get("lang") or "fa").strip().lower()
     lang = "en" if raw_lang == "en" else "fa"
 
+    def _clean_slug_list(raw_list: Any) -> list[str]:
+        if not isinstance(raw_list, list):
+            return []
+        return [
+            str(item).strip()
+            for item in raw_list
+            if isinstance(item, (str, int, float)) and str(item).strip()
+        ]
+
     chapters: list[dict[str, Any]] = []
     raw_chapters = parsed.get("chapters")
     if isinstance(raw_chapters, list):
@@ -197,16 +206,29 @@ def load_course_manifest(root: Path) -> dict[str, Any] | None:
             ch_id = str(ch.get("id") or "").strip()
             if not ch_id:
                 continue
-            raw_atoms = ch.get("atoms")
-            atoms = (
-                [
-                    str(item).strip()
-                    for item in raw_atoms
-                    if isinstance(item, (str, int, float)) and str(item).strip()
-                ]
-                if isinstance(raw_atoms, list)
-                else []
-            )
+            direct_atoms = _clean_slug_list(ch.get("atoms"))
+            groups: list[dict[str, Any]] = []
+            flat_atoms = list(direct_atoms)
+            raw_groups = ch.get("groups")
+            if isinstance(raw_groups, list):
+                for grp in raw_groups:
+                    if not isinstance(grp, dict):
+                        continue
+                    grp_id = str(grp.get("id") or "").strip()
+                    grp_atoms = _clean_slug_list(grp.get("atoms"))
+                    if not grp_id:
+                        continue
+                    groups.append(
+                        {
+                            "id": grp_id,
+                            "title_fa": str(grp.get("title_fa") or "").strip(),
+                            "title_en": str(grp.get("title_en") or "").strip(),
+                            "atoms": grp_atoms,
+                        }
+                    )
+                    for a in grp_atoms:
+                        if a not in flat_atoms:
+                            flat_atoms.append(a)
             chapters.append(
                 {
                     "id": ch_id,
@@ -214,20 +236,17 @@ def load_course_manifest(root: Path) -> dict[str, Any] | None:
                     "title_en": str(ch.get("title_en") or "").strip(),
                     "handout": str(ch.get("handout") or "").strip(),
                     "cheatsheet": str(ch.get("cheatsheet") or "").strip(),
-                    "atoms": atoms,
+                    "book_slug": str(ch.get("book_slug") or "").strip(),
+                    "book_title_fa": str(ch.get("book_title_fa") or "").strip(),
+                    "book_title_en": str(ch.get("book_title_en") or "").strip(),
+                    "book_entry": str(ch.get("book_entry") or "").strip(),
+                    "atoms": flat_atoms,
+                    "direct_atoms": direct_atoms,
+                    "groups": groups,
                 }
             )
 
-    raw_exclude = parsed.get("exclude")
-    exclude = (
-        [
-            str(item).strip()
-            for item in raw_exclude
-            if isinstance(item, (str, int, float)) and str(item).strip()
-        ]
-        if isinstance(raw_exclude, list)
-        else []
-    )
+    exclude = _clean_slug_list(parsed.get("exclude"))
 
     return {
         "course_slug": str(parsed.get("course_slug") or "").strip(),
@@ -276,11 +295,36 @@ def _scan_course_vault(
 
     chapter_ranks: dict[str, int] = {}
     chapter_titles: dict[str, str] = {}
+    chapter_books: dict[str, tuple[str, str]] = {}
+    book_entries_map: dict[str, tuple[str, str]] = {}
     item_ranks_by_chapter: dict[str, dict[str, int]] = {}
+    item_group_by_chapter: dict[str, dict[str, tuple[str, str, int, int]]] = {}
     atom_to_chapter: dict[str, tuple[str, int, int]] = {}
+    per_book_ch_index: dict[str, int] = {}
 
-    for ch_idx, ch in enumerate(course["chapters"]):
+    for ch in course["chapters"]:
         ch_id = ch["id"]
+        ch_raw_book = ch.get("book_slug") or ""
+        if book:
+            ch_book = effective_book
+            ch_book_title = localized_book_title
+        elif ch_raw_book:
+            ch_book = f"{ch_raw_book}-en" if course_lang == "en" else ch_raw_book
+            if course_lang == "en":
+                ch_book_title = ch.get("book_title_en") or ch.get("book_title_fa") or ""
+            else:
+                ch_book_title = ch.get("book_title_fa") or ch.get("book_title_en") or ch_raw_book
+        else:
+            ch_book = effective_book
+            ch_book_title = localized_book_title
+
+        ch_idx = per_book_ch_index.get(ch_book, 0)
+        per_book_ch_index[ch_book] = ch_idx + 1
+        chapter_books[ch_id] = (ch_book, ch_book_title)
+        if ch.get("book_entry"):
+            b_entry = _strip_note_ext(ch["book_entry"])
+            book_entries_map.setdefault(b_entry, (ch_book, ch_book_title))
+
         chapter_ranks[ch_id] = ch_idx
         if course_lang == "en":
             chapter_titles[ch_id] = ch["title_en"] or _humanize_chapter_id(ch_id)
@@ -288,25 +332,44 @@ def _scan_course_vault(
             chapter_titles[ch_id] = ch["title_fa"] or ch["title_en"] or ch_id
 
         ranks_map: dict[str, int] = {}
+        grp_map: dict[str, tuple[str, str, int, int]] = {}
         handout = ch["handout"]
         if handout:
             h_stem = _strip_note_ext(handout)
             ranks_map[h_stem] = 0
             atom_to_chapter.setdefault(h_stem, (ch_id, ch_idx, 0))
 
-        for atom_idx, atom in enumerate(ch["atoms"], start=1):
+        groups = ch.get("groups") or []
+        for grp_idx, grp in enumerate(groups, start=1):
+            grp_id = grp["id"]
+            grp_title = (
+                (grp.get("title_en") or grp_id)
+                if course_lang == "en"
+                else (grp.get("title_fa") or grp.get("title_en") or grp_id)
+            )
+            for item_idx, atom in enumerate(grp.get("atoms") or []):
+                a_stem = _strip_note_ext(atom)
+                grp_map[a_stem] = (grp_id, grp_title, grp_idx, item_idx)
+                atom_to_chapter.setdefault(a_stem, (ch_id, ch_idx, grp_idx * 100 + item_idx))
+
+        direct_start = len(groups) + 1
+        for atom_offset, atom in enumerate(ch.get("direct_atoms") or []):
             a_stem = _strip_note_ext(atom)
-            ranks_map[a_stem] = atom_idx
-            atom_to_chapter.setdefault(a_stem, (ch_id, ch_idx, atom_idx))
+            if a_stem in grp_map:
+                continue
+            rank_val = direct_start + atom_offset
+            ranks_map[a_stem] = rank_val
+            atom_to_chapter.setdefault(a_stem, (ch_id, ch_idx, rank_val))
 
         cheatsheet = ch["cheatsheet"]
         if cheatsheet:
             c_stem = _strip_note_ext(cheatsheet)
-            c_rank = len(ch["atoms"]) + 1
+            c_rank = direct_start + len(ch.get("direct_atoms") or [])
             ranks_map.setdefault(c_stem, c_rank)
             atom_to_chapter.setdefault(c_stem, (ch_id, ch_idx, c_rank))
 
         item_ranks_by_chapter[ch_id] = ranks_map
+        item_group_by_chapter[ch_id] = grp_map
 
     overview_stem = _strip_note_ext(course["overview"]) if course["overview"] else ""
     order_manifests = load_order_manifests(root)
@@ -349,7 +412,7 @@ def _scan_course_vault(
         else:
             title = title_fa or title_en or path.stem
 
-        is_entry = bool(
+        is_course_entry = bool(
             overview_stem
             and (
                 fm_slug == overview_stem
@@ -357,35 +420,74 @@ def _scan_course_vault(
                 or _strip_note_ext(relative) == overview_stem
             )
         )
+        custom_entry_info = (
+            None
+            if book
+            else book_entries_map.get(fm_slug) or book_entries_map.get(path.stem)
+        )
+        is_entry = is_course_entry or (custom_entry_info is not None)
 
         folder_titles: dict[str, str] = {}
         ranks: list[int | None]
-        if is_entry:
+        note_book = effective_book
+        note_book_title = localized_book_title
+        note_relative = relative
+
+        if custom_entry_info is not None:
+            note_book, note_book_title = custom_entry_info
+            chapter_slug = "overview"
+            ranks = [-1]
+        elif is_course_entry:
             chapter_slug = "overview"
             ranks = [-1]
         elif len(rel_parts) > 1:
             ch_id = rel_parts[0]
             chapter_slug = ch_id
+            if ch_id in chapter_books:
+                note_book, note_book_title = chapter_books[ch_id]
             ch_rank = chapter_ranks.get(ch_id)
-            ch_item_map = item_ranks_by_chapter.get(ch_id, {})
-            item_rank = ch_item_map.get(fm_slug)
-            if item_rank is None:
-                item_rank = ch_item_map.get(path.stem)
-            ranks = [ch_rank, item_rank]
-            if ch_id in chapter_titles:
-                folder_titles[ch_id] = chapter_titles[ch_id]
+            ch_grp_map = item_group_by_chapter.get(ch_id, {})
+            grp_info = ch_grp_map.get(fm_slug) or ch_grp_map.get(path.stem)
+            if grp_info is not None:
+                grp_id, grp_title, grp_rank, item_rank = grp_info
+                ranks = [ch_rank, grp_rank, item_rank]
+                note_relative = f"{ch_id}/{grp_id}/{path.name}"
+                if ch_id in chapter_titles:
+                    folder_titles[ch_id] = chapter_titles[ch_id]
+                folder_titles[f"{ch_id}/{grp_id}"] = grp_title
+            else:
+                ch_item_map = item_ranks_by_chapter.get(ch_id, {})
+                item_rank = ch_item_map.get(fm_slug)
+                if item_rank is None:
+                    item_rank = ch_item_map.get(path.stem)
+                ranks = [ch_rank, item_rank]
+                if ch_id in chapter_titles:
+                    folder_titles[ch_id] = chapter_titles[ch_id]
         else:
             mapped = atom_to_chapter.get(fm_slug) or atom_to_chapter.get(path.stem)
             if mapped is not None:
                 ch_id, ch_rank, _item_rank = mapped
                 chapter_slug = ch_id
+                if ch_id in chapter_books:
+                    note_book, note_book_title = chapter_books[ch_id]
                 ranks = [ch_rank]
             else:
                 chapter_slug = "Index" if note_lang == "en" else "فهرست"
                 ranks = [None]
 
+        note_kind = str(fm.get("kind") or "").strip()
+        rel_proves = fm.get("rel_proves")
+        skip_in_pager = bool(
+            note_kind == "proof"
+            and (
+                (isinstance(rel_proves, list) and len(rel_proves) > 0)
+                or (isinstance(rel_proves, str) and bool(rel_proves.strip()))
+            )
+        )
+
         render_meta: dict[str, Any] = {
             "lang": note_lang,
+            "kind": note_kind,
             "canonical_slug": fm_slug,
             "peer_slug": peer_slug,
             "title_fa": title_fa,
@@ -394,9 +496,10 @@ def _scan_course_vault(
             "slogan_en": str(fm.get("slogan_en") or "").strip(),
             "uid": str(fm.get("uid") or "").strip(),
             "nav": {
-                "book_title": localized_book_title,
-                "book_slug": effective_book,
+                "book_title": note_book_title,
+                "book_slug": note_book,
                 "is_entry": is_entry,
+                "skip_in_pager": skip_in_pager,
                 "ranks": ranks,
                 "folder_titles": folder_titles,
             },
@@ -406,9 +509,9 @@ def _scan_course_vault(
             {
                 "slug": slug,
                 "title": title,
-                "book_slug": effective_book,
+                "book_slug": note_book,
                 "chapter_slug": chapter_slug,
-                "relative_path": f"{effective_book}/{relative}",
+                "relative_path": f"{note_book}/{note_relative}",
                 "current_content": raw,
                 "current_hash": sha256(data).hexdigest(),
                 "render_meta": render_meta,
@@ -568,6 +671,10 @@ async def run(args: argparse.Namespace) -> None:
                         CanonicalNote.relative_path == note["relative_path"]
                     )
                 )
+                if existing is None and update_mode:
+                    existing = await db.scalar(
+                        select(CanonicalNote).where(CanonicalNote.slug == note["slug"])
+                    )
                 if existing is not None:
                     note_render_meta = note.get("render_meta") or {}
                     if existing.current_hash == note["current_hash"]:
@@ -575,11 +682,13 @@ async def run(args: argparse.Namespace) -> None:
                             existing.title != note["title"]
                             or existing.book_slug != note["book_slug"]
                             or existing.chapter_slug != note["chapter_slug"]
+                            or existing.relative_path != note["relative_path"]
                             or getattr(existing, "render_meta", None) != note_render_meta
                         ):
                             existing.title = note["title"]
                             existing.book_slug = note["book_slug"]
                             existing.chapter_slug = note["chapter_slug"]
+                            existing.relative_path = note["relative_path"]
                             existing.render_meta = note_render_meta
                             existing.updated_at = datetime.now(UTC)
                             updated += 1
@@ -589,6 +698,7 @@ async def run(args: argparse.Namespace) -> None:
                         existing.title = note["title"]
                         existing.book_slug = note["book_slug"]
                         existing.chapter_slug = note["chapter_slug"]
+                        existing.relative_path = note["relative_path"]
                         existing.current_content = note["current_content"]
                         existing.current_hash = note["current_hash"]
                         existing.render_meta = note_render_meta

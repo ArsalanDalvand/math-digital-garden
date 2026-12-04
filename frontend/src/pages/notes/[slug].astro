@@ -16,11 +16,19 @@ import InlinePreviews from '../../components/InlinePreviews.astro';
 import NoteProperties from '../../components/NoteProperties.astro';
 import SemanticConnections from '../../components/SemanticConnections.astro';
 import NotePager from '../../components/NotePager.astro';
+import RoadmapDashboard from '../../components/RoadmapDashboard.astro';
+import ChapterStepper from '../../components/ChapterStepper.astro';
+import ExerciseHubBar from '../../components/ExerciseHubBar.astro';
+import ExamPrepBar from '../../components/ExamPrepBar.astro';
+import StickyOutline from '../../components/StickyOutline.astro';
 import { folderTree } from '../../lib/folder-tree.mjs';
 import { findNoteNeighbors } from '../../lib/note-pager.mjs';
+import { buildBookRoadmap, buildChapterGuide } from '../../lib/roadmap-builder.mjs';
+import { estimateReadingMinutes } from '../../lib/study-state.mjs';
 
 let bySlug: Awaited<ReturnType<typeof getKnowledgeIndex>>['bySlug'] = new Map();
 let current: RenderedNote | undefined;
+let tree: ReturnType<typeof folderTree> = [];
 let neighbors: ReturnType<typeof findNoteNeighbors> | null = null;
 const slug = Astro.params.slug ?? '';
 let title = 'یادداشت در دسترس نیست';
@@ -53,7 +61,10 @@ if (!/^[\p{L}\p{N}_-]{1,255}$/u.test(slug)) {
       bySlug = index.bySlug;
       const indexedCurrent = index.bySlug.get(slug);
       current = indexedCurrent ? await renderSingleNote(indexedCurrent, index) : undefined;
-      if (current) neighbors = findNoteNeighbors(folderTree(index.notes), current.slug);
+      if (current) {
+        tree = folderTree(index.notes);
+        neighbors = findNoteNeighbors(tree, current.slug);
+      }
       html = current?.html ?? '';
     }
   } catch {
@@ -72,6 +83,59 @@ const isEn = noteLang === 'en';
 const statusLabel = isEn ? 'Canonical Version' : 'نسخهٔ رسمی';
 const outgoingTitle = isEn ? 'Outgoing Links' : 'پیوندهای این یادداشت';
 const backlinksTitle = isEn ? 'Backlinks' : 'ارجاعات به این یادداشت';
+
+const semanticSlugs = new Set<string>();
+if (current) {
+  for (const slugs of Object.values(current.resolvedRelations || {})) {
+    for (const s of slugs) {
+      if (bySlug.has(s)) semanticSlugs.add(s);
+    }
+  }
+  for (const slugs of Object.values(current.reverseRelations || {})) {
+    for (const s of slugs) {
+      if (bySlug.has(s)) semanticSlugs.add(s);
+    }
+  }
+}
+const hasSemantic = semanticSlugs.size > 0;
+const extraOutgoing = current
+  ? hasSemantic
+    ? current.outgoing.filter((s) => !semanticSlugs.has(s))
+    : current.outgoing
+  : [];
+const readingMinutes = current ? estimateReadingMinutes(current.raw ?? '') : 0;
+const roadmapData =
+  current?.subtype === 'roadmap'
+    ? buildBookRoadmap(tree, current.slug, bySlug, noteLang)
+    : null;
+const chapterGuideData =
+  current?.subtype === 'chapter_handout'
+    ? buildChapterGuide(tree, current.slug, bySlug, noteLang)
+    : null;
+const isMockExamNote = Boolean(current?.slug.includes('mock-midterm'));
+const isCheatsheetNote = Boolean(current?.slug.includes('cheatsheet'));
+const showExerciseHubBar = Boolean(
+  current?.subtype === 'problem_set' && !isMockExamNote,
+);
+const readingContext = current
+  ? {
+      bookLabel: neighbors?.bookLabel || '',
+      bookSlug: current.book_slug || '',
+      chapterLabel: neighbors?.chapterLabel || '',
+      groupLabel: neighbors?.groupLabel || '',
+      index: neighbors?.index ?? -1,
+      total: neighbors?.total ?? 0,
+      chapterIndex: neighbors?.chapterIndex ?? -1,
+      chapterTotal: neighbors?.chapterTotal ?? 0,
+      bookEntrySlug: neighbors?.bookEntrySlug || '',
+      chapterEntrySlug: neighbors?.chapterEntrySlug || '',
+      nextSlug: neighbors?.next?.slug || '',
+      nextTitle: neighbors?.next?.title || '',
+    }
+  : null;
+const showConnectionsWrapper = Boolean(
+  current && (extraOutgoing.length > 0 || current.backlinks.length > 0),
+);
 ---
 <Reader
   title={title}
@@ -80,13 +144,17 @@ const backlinksTitle = isEn ? 'Backlinks' : 'ارجاعات به این یادد
   noteLang={noteLang}
   noteDir={noteDir}
 >
-  {message ? <p role="status">{message}</p> : <>{current && <NoteProperties note={current} bySlug={bySlug} statusText={statusLabel} noteLang={noteLang} noteDir={noteDir} peerSlug={peerSlug} />}
+  {message ? <p role="status">{message}</p> : <>{current && <NoteProperties note={current} bySlug={bySlug} statusText={statusLabel} noteLang={noteLang} noteDir={noteDir} peerSlug={peerSlug} readingContext={readingContext} readingMinutes={readingMinutes} />}
+    {roadmapData && roadmapData.chapters.length > 0 && current && <RoadmapDashboard roadmap={roadmapData} bookSlug={current.book_slug || ''} noteLang={noteLang} noteDir={noteDir} />}
+    {chapterGuideData && chapterGuideData.allSlugs.length > 0 && <ChapterStepper guide={chapterGuideData} noteLang={noteLang} noteDir={noteDir} />}
+    {showExerciseHubBar && <ExerciseHubBar noteLang={noteLang} noteDir={noteDir} />}
+    {(isCheatsheetNote || isMockExamNote) && <ExamPrepBar mode={isMockExamNote ? 'exam' : 'cheatsheet'} noteLang={noteLang} noteDir={noteDir} />}
     <WorkspaceNote slug={slug} /><article class="note" dir={noteDir} lang={noteLang} data-ai-scope="canonical" data-ai-hash={aiHash} set:html={html} /><GeoGebra />
 
     <CanonicalActions slug={slug} title={title}/>
-    {current && <><InlinePreviews /><SemanticConnections note={current} bySlug={bySlug} /><div class="note-connections" dir={noteDir} lang={noteLang}><Connections title={outgoingTitle} direction="outgoing" currentSlug={current.slug} slugs={current.outgoing} bySlug={bySlug} /><Connections title={backlinksTitle} direction="incoming" currentSlug={current.slug} slugs={current.backlinks} bySlug={bySlug} /></div>{neighbors && (neighbors.prev || neighbors.next) && <NotePager {...neighbors} />}</>}</>}
-  <div slot="tools">{!message && current && <NoteGraph slug={slug} />}</div>
+    {current && <>{neighbors && (neighbors.prev || neighbors.next || neighbors.bookEntrySlug) && <NotePager {...neighbors} currentSlug={current.slug} noteLang={noteLang} noteDir={noteDir} />}<InlinePreviews /><SemanticConnections note={current} bySlug={bySlug} noteLang={noteLang} noteDir={noteDir} />{showConnectionsWrapper && <div class="note-connections" dir={noteDir} lang={noteLang}>{extraOutgoing.length > 0 && <Connections title={hasSemantic ? (isEn ? 'Other In-Text Mentions' : 'سایر اشاره‌های درون‌متنی') : outgoingTitle} direction="outgoing" currentSlug={current.slug} slugs={extraOutgoing} bySlug={bySlug} noteLang={noteLang} compactChips={hasSemantic} />}{current.backlinks.length > 0 && <Connections title={hasSemantic ? (isEn ? 'Referenced by Other Notes' : 'کاربرد در سایر یادداشت‌ها') : backlinksTitle} direction="incoming" currentSlug={current.slug} slugs={current.backlinks} bySlug={bySlug} noteLang={noteLang} collapsible={hasSemantic} categorize={hasSemantic} />}</div>}</>}</>}
+  <div slot="tools">{!message && current && <><NoteGraph slug={slug} /><StickyOutline noteLang={noteLang} noteDir={noteDir} /></>}</div>
 </Reader>
 <style>
-  .note-connections{border-block-start:1px solid var(--workspace-border);margin-block-start:2rem;padding-block-start:1.5rem}
+  .note-connections{border-block-start:1px solid var(--workspace-border);margin-block-start:1.25rem;padding-block-start:1.1rem;display:flex;flex-direction:column;gap:0.85rem}
 </style>

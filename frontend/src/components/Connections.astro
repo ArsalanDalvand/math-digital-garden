@@ -1,6 +1,9 @@
 ---
+import { ChevronDown } from 'lucide-react';
 import type { IndexedNote } from '../lib/markdown.mjs';
 import { noteHref } from '../lib/markdown.mjs';
+import { localizedNoteTitle } from '../lib/pipeline/wikilink-utils.mjs';
+import { UMKO_KINDS } from '../lib/umko.mjs';
 
 interface Props {
   title: string;
@@ -8,40 +11,204 @@ interface Props {
   currentSlug: string;
   slugs: string[];
   bySlug: Map<string, IndexedNote>;
+  noteLang?: 'fa' | 'en';
+  compactChips?: boolean;
+  collapsible?: boolean;
+  categorize?: boolean;
 }
 
-const { title, direction, currentSlug, slugs, bySlug } = Astro.props;
+const {
+  title,
+  direction,
+  currentSlug,
+  slugs,
+  bySlug,
+  noteLang = 'fa',
+  compactChips = false,
+  collapsible = false,
+  categorize = false,
+} = Astro.props;
+
+const isEn = noteLang === 'en';
+const kinds = UMKO_KINDS as Record<string, { label: string; en?: string; color: string }>;
+
+const PRIORITY_KINDS = new Set([
+  'problem',
+  'assertion',
+  'pitfall',
+  'counterexample',
+  'visual_lab',
+  'concept',
+]);
+
 const items = [...new Set(slugs)]
   .map((slug) => bySlug.get(slug))
   .filter((note): note is IndexedNote => Boolean(note));
+
+const kindMetaFor = (note: IndexedNote) => {
+  const k = note.kind ? kinds[note.kind] : undefined;
+  return {
+    title: localizedNoteTitle(note, noteLang),
+    kindLabel: k ? (isEn ? k.en || note.kind || '' : k.label) : '',
+    kindColor: k?.color ?? 'var(--primary)',
+  };
+};
+
+const primaryItems = categorize
+  ? items
+      .filter((n) => n.kind !== 'collection')
+      .sort((a, b) => Number(PRIORITY_KINDS.has(b.kind || '')) - Number(PRIORITY_KINDS.has(a.kind || '')))
+  : items;
+const collectionItems = categorize ? items.filter((n) => n.kind === 'collection') : [];
+const countText = isEn ? String(items.length) : items.length.toLocaleString('fa-IR');
 ---
 
-{items.length > 0 && (
+{items.length > 0 && compactChips && (
+  <section class="connection-section connection-section-compact" aria-label={title} data-connection-direction={direction}>
+    <h2 class="connection-title">
+      <span>{title}</span>
+      <span class="connection-count">{countText}</span>
+    </h2>
+    <ul class="connection-chips">
+      {items.map((item) => {
+        const meta = kindMetaFor(item);
+        return (
+          <li>
+            <a
+              class="connection-chip"
+              href={noteHref(item.slug)}
+              data-note-preview={item.slug}
+              data-study-link-slug={item.slug}
+            >
+              <span class="connection-chip-dot" style={`--kind-color: ${meta.kindColor}`} aria-hidden="true"></span>
+              <span>{meta.title}</span>
+              <span class="study-link-status" aria-hidden="true"></span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  </section>
+)}
+
+{items.length > 0 && !compactChips && collapsible && (
+  <details class="connection-drawer" data-connection-direction={direction}>
+    <summary class="connection-drawer-summary">
+      <span class="connection-drawer-title">
+        <span>{title}</span>
+        <span class="connection-count">{countText}</span>
+      </span>
+      <ChevronDown size={15} className="connection-drawer-chevron" aria-hidden="true" />
+    </summary>
+    <div class="connection-drawer-body">
+      {primaryItems.length > 0 && (
+        <ul class="connection-list">
+          {primaryItems.map((item) => {
+            const meta = kindMetaFor(item);
+            return (
+              <li class="connection-item">
+                <div class="connection-row">
+                  <a
+                    class="connection-link"
+                    href={noteHref(item.slug)}
+                    data-note-preview={item.slug}
+                    data-study-link-slug={item.slug}
+                  >
+                    {meta.kindLabel && (
+                      <span class="connection-kind-pill" style={`--kind-color: ${meta.kindColor}`}>
+                        <span class="connection-chip-dot" aria-hidden="true"></span>
+                        <span>{meta.kindLabel}</span>
+                      </span>
+                    )}
+                    <span class="connection-link-title">{meta.title}</span>
+                    <span class="study-link-status" aria-hidden="true"></span>
+                  </a>
+                  <details
+                    class="connection-preview-details"
+                    data-connection-preview={item.slug}
+                    data-current-slug={currentSlug}
+                  >
+                    <summary class="connection-preview-btn">{isEn ? 'Preview' : 'پیش‌نمایش'}</summary>
+                    <div class="connection-preview-box note" data-connection-preview-body>
+                      <p class="connection-loading">{isEn ? 'Loading…' : 'در حال بارگذاری…'}</p>
+                    </div>
+                  </details>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {collectionItems.length > 0 && (
+        <div class="connection-collections-group">
+          <p class="connection-collections-label">
+            {isEn ? 'Handouts, Guides & Roadmaps' : 'فهرست‌ها، درسنامه‌ها و نقشه‌های راه'}
+          </p>
+          <ul class="connection-chips">
+            {collectionItems.map((item) => {
+              const meta = kindMetaFor(item);
+              return (
+                <li>
+                  <a
+                    class="connection-chip"
+                    href={noteHref(item.slug)}
+                    data-note-preview={item.slug}
+                    data-study-link-slug={item.slug}
+                  >
+                    <span class="connection-chip-dot" style={`--kind-color: ${meta.kindColor}`} aria-hidden="true"></span>
+                    <span>{meta.title}</span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
+  </details>
+)}
+
+{items.length > 0 && !compactChips && !collapsible && (
   <section class="connection-section" aria-label={title} data-connection-direction={direction}>
     <h2 class="connection-title">
       <span>{title}</span>
-      <span class="connection-count">{items.length.toLocaleString('fa-IR')}</span>
+      <span class="connection-count">{countText}</span>
     </h2>
     <ul class="connection-list">
-      {items.map((item) => (
-        <li class="connection-item">
-          <div class="connection-row">
-            <a class="connection-link" href={noteHref(item.slug)} data-note-preview={item.slug}>
-              {item.title}
-            </a>
-            <details
-              class="connection-preview-details"
-              data-connection-preview={item.slug}
-              data-current-slug={currentSlug}
-            >
-              <summary class="connection-preview-btn">پیش‌نمایش</summary>
-              <div class="connection-preview-box note" data-connection-preview-body>
-                <p class="connection-loading">در حال بارگذاری…</p>
-              </div>
-            </details>
-          </div>
-        </li>
-      ))}
+      {items.map((item) => {
+        const meta = kindMetaFor(item);
+        return (
+          <li class="connection-item">
+            <div class="connection-row">
+              <a
+                class="connection-link"
+                href={noteHref(item.slug)}
+                data-note-preview={item.slug}
+                data-study-link-slug={item.slug}
+              >
+                {meta.kindLabel && (
+                  <span class="connection-kind-pill" style={`--kind-color: ${meta.kindColor}`}>
+                    <span class="connection-chip-dot" aria-hidden="true"></span>
+                    <span>{meta.kindLabel}</span>
+                  </span>
+                )}
+                <span class="connection-link-title">{meta.title}</span>
+                <span class="study-link-status" aria-hidden="true"></span>
+              </a>
+              <details
+                class="connection-preview-details"
+                data-connection-preview={item.slug}
+                data-current-slug={currentSlug}
+              >
+                <summary class="connection-preview-btn">{isEn ? 'Preview' : 'پیش‌نمایش'}</summary>
+                <div class="connection-preview-box note" data-connection-preview-body>
+                  <p class="connection-loading">{isEn ? 'Loading…' : 'در حال بارگذاری…'}</p>
+                </div>
+              </details>
+            </div>
+          </li>
+        );
+      })}
     </ul>
   </section>
 )}
@@ -153,6 +320,10 @@ const items = [...new Set(slugs)]
   }
 
   .connection-link {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
     flex: 1 1 12rem;
     min-width: 0;
     color: var(--primary-text);
@@ -163,8 +334,140 @@ const items = [...new Set(slugs)]
     overflow-wrap: anywhere;
   }
 
-  .connection-link:hover {
+  .connection-link:hover .connection-link-title {
     text-decoration: underline;
+  }
+
+  .connection-chips {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .connection-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.28rem 0.65rem;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--primary-text);
+    text-decoration: none;
+    font-size: 0.8rem;
+    font-weight: 500;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .connection-chip:hover {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
+
+  .connection-chip-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--kind-color, var(--primary));
+    flex-shrink: 0;
+  }
+
+  .connection-kind-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 9999px;
+    font-size: 0.69rem;
+    font-weight: 600;
+    background: color-mix(in oklch, var(--kind-color) 11%, var(--surface-subtle));
+    border: 1px solid color-mix(in oklch, var(--kind-color) 28%, var(--border));
+    color: var(--foreground);
+    white-space: nowrap;
+  }
+
+  .connection-drawer {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    background: var(--surface-subtle);
+    padding: 0.7rem 0.95rem;
+  }
+
+  .connection-drawer-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    cursor: pointer;
+    list-style: none;
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--foreground);
+    user-select: none;
+  }
+
+  .connection-drawer-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .connection-drawer-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .connection-drawer-chevron {
+    color: var(--muted-foreground);
+    transition: transform 150ms ease;
+  }
+
+  .connection-drawer[open] .connection-drawer-chevron {
+    transform: rotate(180deg);
+  }
+
+  .connection-drawer-body {
+    margin-top: 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .connection-collections-group {
+    padding-top: 0.5rem;
+    border-top: 1px dashed var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .connection-collections-label {
+    margin: 0;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--muted-foreground);
+  }
+
+  .study-link-status {
+    margin-inline-start: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+
+  [data-study-link-slug][data-study-read='true'] .study-link-status::before {
+    content: '✓';
+    color: oklch(0.48 0.16 148);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .connection-preview-details {
+      display: none;
+    }
   }
 
   .connection-preview-details {

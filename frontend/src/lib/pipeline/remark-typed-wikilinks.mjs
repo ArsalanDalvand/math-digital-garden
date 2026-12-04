@@ -1,8 +1,13 @@
 import { findAndReplace } from 'mdast-util-find-and-replace';
 import { sanitizeUri } from 'micromark-util-sanitize-uri';
+import rehypeParse from 'rehype-parse';
+import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
+import { renderInlineMathHtml } from '../inline-katex.mjs';
 import { parseGeoGebra, resolveVaultImage } from '../obsidian-plugins.mjs';
 import { getVaultAssets } from '../vault-assets.mjs';
+
+const explainHtmlParser = unified().use(rehypeParse, { fragment: true });
 import {
   detectNoteLang,
   localizedNoteTitle,
@@ -458,7 +463,7 @@ export function remarkTypedWikilinks(options = {}) {
                     type: 'element',
                     tagName: 'li',
                     properties: {},
-                    children: [{ type: 'text', value }],
+                    children: explainHtmlParser.parse(renderInlineMathHtml(value)).children,
                   })),
                 },
                 {

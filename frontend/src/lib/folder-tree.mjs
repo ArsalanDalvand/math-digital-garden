@@ -1,7 +1,9 @@
 /** @type {Record<string, string>} */
 const BOOK_TITLES = {
-  'foundations-to-topology': 'از منطق و برهان تا توپولوژی متری',
-  'foundations-to-topology-en': 'Foundations to Metric Topology (EN)',
+  'foundations-to-topology': 'مبانی منطق، برهان و نظریهٔ مجموعه‌ها',
+  'foundations-to-topology-en': 'Foundations: Logic, Proofs & Set Theory (EN)',
+  'baby-rudin': 'اصول آنالیز ریاضی (والتر رودین)',
+  'baby-rudin-en': 'Principles of Mathematical Analysis (Rudin)',
   'axler-linear-algebra-done-right': 'جبر خطی آکسلر',
   axler: 'جبر خطی آکسلر',
   'abstract-algebra-and-matrices': 'جبر مجرد و ماتریس‌ها',
@@ -61,6 +63,7 @@ function isExcludedByManifests(relParts, orderManifests) {
  *   render_meta?: {
  *     nav?: {
  *       book_title?: string;
+ *       skip_in_pager?: boolean;
  *       ranks?: Array<number | null>;
  *       folder_titles?: Record<string, string>;
  *     };
@@ -131,11 +134,16 @@ export function folderTree(notes, orderManifests) {
       leafRank = findOrderRank(leafFileName, orderManifests[parentKey]?.order);
     }
 
-    items.push({
+    /** @type {{ label: string; link: string; _rank: number | null; skipInPager?: boolean }} */
+    const leafNode = {
       label: note.title,
       link: `/notes/${encodeURIComponent(note.slug)}`,
       _rank: leafRank,
-    });
+    };
+    if (nav?.skip_in_pager === true) {
+      leafNode.skipInPager = true;
+    }
+    items.push(leafNode);
   }
 
   const sortBranch = (/** @type {any[]} */ items) => {

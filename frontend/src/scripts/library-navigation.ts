@@ -1,3 +1,8 @@
+import {
+  STUDY_STORAGE_KEY,
+  computeSubtreeStudyStats,
+  parseStudyState,
+} from '../lib/study-state.mjs';
 import { ApiError, api, message } from './api';
 import { personalNodes } from './library-utils.mjs';
 import { getSession } from './session';
@@ -5,6 +10,18 @@ import { getSession } from './session';
 type PublicNode = { label: string; link?: string; items?: PublicNode[]; count?: number };
 type Item = { id: string; title: string; kind: 'note' | 'folder'; canonical_slug?: string };
 const root = document.querySelector<HTMLElement>('[data-library-navigation]');
+
+function decodeNoteSlug(href?: string): string {
+  if (!href) return '';
+  const path = normalizePathname(href);
+  if (!path.startsWith('/notes/')) return '';
+  const raw = path.slice('/notes/'.length);
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
 
 function normalizeChar(ch: string): string {
   const code = ch.charCodeAt(0);
@@ -224,6 +241,8 @@ if (root) {
     appendHighlightedLabel(text, label, highlightQuery);
     a.href = href;
     a.title = label;
+    const noteSlug = decodeNoteSlug(href);
+    if (noteSlug) a.dataset.noteSlug = noteSlug;
     a.append(icon('note'), text);
     if (currentPath && normalizePathname(href) === currentPath) {
       a.setAttribute('aria-current', 'page');
@@ -258,6 +277,39 @@ if (root) {
         (n.link && normalizePathname(n.link) === currentPath) || subtreeHasActive(n.items ?? []),
     );
 
+  type TrackedFolder = { badge: HTMLElement; items: PublicNode[]; fallbackCount: number };
+  const trackedFolders: TrackedFolder[] = [];
+
+  const applyStudyDecorations = () => {
+    let raw: string | null = null;
+    try {
+      raw = window.localStorage.getItem(STUDY_STORAGE_KEY);
+    } catch {
+      raw = null;
+    }
+    const state = parseStudyState(raw);
+    const readSet = new Set(state.read);
+    const bookmarkSet = new Set(state.bookmarked);
+
+    tree.querySelectorAll<HTMLAnchorElement>('a[data-note-slug]').forEach((a) => {
+      const slug = a.dataset.noteSlug || '';
+      a.classList.toggle('is-study-read', Boolean(slug && readSet.has(slug)));
+      a.classList.toggle('is-study-bookmarked', Boolean(slug && bookmarkSet.has(slug)));
+    });
+
+    for (const entry of trackedFolders) {
+      if (!entry.badge.isConnected) continue;
+      const stats = computeSubtreeStudyStats(entry.items, readSet, bookmarkSet, decodeNoteSlug);
+      if (stats.read > 0 && stats.total > 0) {
+        entry.badge.textContent = `${stats.read.toLocaleString('fa-IR')}/${stats.total.toLocaleString('fa-IR')}`;
+        entry.badge.classList.add('has-progress');
+      } else {
+        entry.badge.textContent = (entry.fallbackCount || stats.total).toLocaleString('fa-IR');
+        entry.badge.classList.remove('has-progress');
+      }
+    }
+  };
+
   const renderPublicBranch = (
     host: HTMLElement,
     nodes: PublicNode[],
@@ -276,6 +328,7 @@ if (root) {
       restorePaths = null,
       highlightQuery = '',
     } = options;
+    if (isRoot) trackedFolders.length = 0;
     const anyRootActive = isRoot && nodes.some((n) => subtreeHasActive(n.items ?? []));
 
     nodes.forEach((node, idx) => {
@@ -284,7 +337,15 @@ if (root) {
         return;
       }
       const pathKey = parentPath ? `${parentPath}/${node.label}` : node.label;
-      const { details, children } = folder(node.label, node.count, pathKey, highlightQuery);
+      const { details, summary, children } = folder(node.label, node.count, pathKey, highlightQuery);
+      const badge = summary.querySelector<HTMLElement>('.tree-badge');
+      if (badge) {
+        trackedFolders.push({
+          badge,
+          items: node.items ?? [],
+          fallbackCount: node.count ?? 0,
+        });
+      }
       let loaded = false;
       const hasActive = subtreeHasActive(node.items ?? []);
       const defaultRootOpen = isRoot && !anyRootActive && idx === 0 && !restorePaths;
@@ -316,6 +377,7 @@ if (root) {
       }
       insert(host, details, node.label);
     });
+    applyStudyDecorations();
   };
 
   const scrollActiveIntoView = () => {
@@ -559,6 +621,10 @@ if (root) {
     });
   };
   load();
+  window.addEventListener('garden:study-progress', applyStudyDecorations);
+  window.addEventListener('storage', (event) => {
+    if (!event.key || event.key === STUDY_STORAGE_KEY) applyStudyDecorations();
+  });
   document.addEventListener('garden:library', load);
   document.addEventListener('garden:account', () => {
     expanded.clear();

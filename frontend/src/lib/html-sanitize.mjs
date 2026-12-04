@@ -117,6 +117,9 @@ const ALLOWED_DATA_ATTRS = new Set([
   'data-ratio',
   'data-sticky',
   'data-qc-choice',
+  'data-note-preview',
+  'data-wikilink-type',
+  'data-wikilink-target',
 ]);
 
 /**
@@ -276,7 +279,8 @@ function sanitizeElementProperties(props, tag) {
     if (!kebab) continue;
     if (!ALLOWED_DATA_ATTRS.has(kebab) && !/^data-umko-[a-z0-9-]+$/.test(kebab)) continue;
     if (typeof propVal === 'string' || typeof propVal === 'number' || typeof propVal === 'boolean') {
-      out[kebab] = String(propVal).slice(0, 500);
+      const maxLen = kebab === 'data-umko-quiz' ? 50_000 : 500;
+      out[kebab] = String(propVal).slice(0, maxLen);
     }
   }
 

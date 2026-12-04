@@ -31,6 +31,7 @@ const tag = Astro.url.searchParams.get('tag') ?? '';
 const track = Astro.url.searchParams.get('track') ?? '';
 const kind = Astro.url.searchParams.get('kind') ?? '';
 const book = Astro.url.searchParams.get('book') ?? '';
+const lang = Astro.url.searchParams.get('lang') ?? '';
 const rawPage = Astro.url.searchParams.get('page') ?? '1';
 const parsedPage = /^\d+$/.test(rawPage) ? Number(rawPage) : 1;
 const requestedPage = Math.max(1, Number.isSafeInteger(parsedPage) ? parsedPage : 1);
@@ -46,7 +47,14 @@ const availableKinds: string[] = Object.keys(UMKO_KINDS);
 const umkoKinds = UMKO_KINDS as Record<string, { label?: string; color?: string }>;
 const umkoTracks = UMKO_TRACKS as Record<string, string>;
 const umkoLevels = UMKO_LEVELS as Record<string, { label?: string; short?: string }>;
-const knownBooks = ['axler', 'abstract-algebra'];
+const knownBooks = [
+  'baby-rudin',
+  'baby-rudin-en',
+  'foundations-to-topology',
+  'foundations-to-topology-en',
+  'axler',
+  'abstract-algebra',
+];
 const customBook = book && !knownBooks.includes(book) ? book : '';
 let message = '';
 
@@ -61,6 +69,7 @@ if (q.length > 200 || tag.length > 200) {
       track,
       kind,
       book,
+      lang,
       limit: pageSize,
       offset: (requestedPage - 1) * pageSize,
     });
@@ -115,15 +124,18 @@ if (q.length > 200 || tag.length > 200) {
   }
 }
 
-const currentFilterState = { q, book, kind, track, tag };
-const retryHref = `/search?${new URLSearchParams({ q, tag, track, kind, book }).toString()}`;
+const currentFilterState = { q, book, kind, track, tag, lang };
+const retryHref = `/search?${new URLSearchParams({ q, tag, track, kind, book, lang }).toString()}`;
 
-const activeChips: Array<{ key: 'q' | 'book' | 'kind' | 'track' | 'tag'; label: string }> = [];
+const activeChips: Array<{ key: 'q' | 'book' | 'kind' | 'track' | 'tag' | 'lang'; label: string }> = [];
 if (q.trim()) activeChips.push({ key: 'q', label: `عبارت: ${q.trim()}` });
 if (book) activeChips.push({ key: 'book', label: `کتاب: ${bookDisplayLabel(book)}` });
 if (kind) activeChips.push({ key: 'kind', label: `نوع: ${(UMKO_KINDS as Record<string, { label?: string }>)[kind]?.label || kind}` });
 if (track) activeChips.push({ key: 'track', label: `مسیر: ${(UMKO_TRACKS as Record<string, string>)[track] || track}` });
 if (tag) activeChips.push({ key: 'tag', label: `برچسب: #${tag}` });
+if (lang === 'fa' || lang === 'en') {
+  activeChips.push({ key: 'lang', label: `زبان: ${lang === 'en' ? 'English' : 'فارسی'}` });
+}
 ---
 
 <Reader title="جست‌وجو و پایگاه دانش">
@@ -187,6 +199,15 @@ if (tag) activeChips.push({ key: 'tag', label: `برچسب: #${tag}` });
         <select id="tag" name="tag">
           <option value="">همهٔ برچسب‌ها</option>
           {tags.map((item) => <option value={item} selected={item === tag}>{item}</option>)}
+        </select>
+      </div>
+
+      <div class="garden-field">
+        <label for="lang">زبان</label>
+        <select id="lang" name="lang">
+          <option value="">همهٔ زبان‌ها</option>
+          <option value="fa" selected={lang === 'fa'}>فارسی</option>
+          <option value="en" selected={lang === 'en'}>English</option>
         </select>
       </div>
     </div>
@@ -259,9 +280,9 @@ if (tag) activeChips.push({ key: 'tag', label: `برچسب: #${tag}` });
                     ))}
                   </div>
                   {snippetHtml && <p class="note-snippet" set:html={snippetHtml} />}
-                  {note.tags.length > 0 && (
+                  {filterDisplayTags(note.tags).length > 0 && (
                     <div class="note-result-tags">
-                      {note.tags.map((tagName) => (
+                      {filterDisplayTags(note.tags).map((tagName) => (
                         <a
                           class="tag-chip"
                           href={`/search?${new URLSearchParams({
@@ -269,10 +290,11 @@ if (tag) activeChips.push({ key: 'tag', label: `برچسب: #${tag}` });
                             ...(book ? { book } : {}),
                             ...(kind ? { kind } : {}),
                             ...(track ? { track } : {}),
+                            ...(lang ? { lang } : {}),
                             tag: tagName,
                           }).toString()}`}
                         >
-                          #{tagName}
+                          #{tagName.replace(/_/g, ' ')}
                         </a>
                       ))}
                     </div>
@@ -295,7 +317,7 @@ if (tag) activeChips.push({ key: 'tag', label: `برچسب: #${tag}` });
             data-od-id="catalogue-pagination"
           >
             {currentPage > 1 && (
-              <a href={cataloguePageHref(q, tag, currentPage - 1, { track, kind, book })}>
+              <a href={cataloguePageHref(q, tag, currentPage - 1, { track, kind, book, lang })}>
                 نتایج قبلی
               </a>
             )}
@@ -303,7 +325,7 @@ if (tag) activeChips.push({ key: 'tag', label: `برچسب: #${tag}` });
               صفحهٔ {currentPage.toLocaleString('fa-IR')} از {totalPages.toLocaleString('fa-IR')}
             </span>
             {currentPage < totalPages && (
-              <a href={cataloguePageHref(q, tag, currentPage + 1, { track, kind, book })}>
+              <a href={cataloguePageHref(q, tag, currentPage + 1, { track, kind, book, lang })}>
                 نتایج بعدی
               </a>
             )}
@@ -356,6 +378,14 @@ if (tag) activeChips.push({ key: 'tag', label: `برچسب: #${tag}` });
     margin: 0;
     font-size: 1.125rem;
   }
+  .catalogue-list h2 a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .catalogue-list h2 a:hover {
+    color: var(--primary-text);
+    text-decoration: underline;
+  }
   .note-slogan-search {
     margin-block: var(--space-2) var(--space-2);
     font-size: 0.92rem;
@@ -405,8 +435,11 @@ if (tag) activeChips.push({ key: 'tag', label: `برچسب: #${tag}` });
     margin-block-start: var(--space-2);
   }
   .tag-chip {
+    display: inline-flex;
+    align-items: center;
     font-size: 0.75rem;
-    padding: 1px 8px;
+    line-height: 1.5;
+    padding: 2px 9px;
     border-radius: 6px;
     border: 1px solid var(--border);
     background: var(--surface);

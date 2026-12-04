@@ -31,10 +31,25 @@ const KIND_FILTERS: Array<{ key: string; label: string }> = [
   { key: 'visual_lab', label: 'آزمایشگاه' },
 ];
 
+const LANG_FILTERS: Array<{ key: string; label: string }> = [
+  { key: 'fa', label: 'فارسی' },
+  { key: 'en', label: 'English' },
+  { key: '', label: 'همه زبان‌ها' },
+];
+
+function detectInitialLang(): string {
+  if (typeof document === 'undefined') return 'fa';
+  const noteEl = document.querySelector<HTMLElement>('article.note[lang]');
+  const attr = (noteEl?.getAttribute('lang') || '').trim().toLowerCase();
+  if (attr === 'en' || attr === 'fa') return attr;
+  return 'fa';
+}
+
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedKind, setSelectedKind] = useState('');
+  const [selectedLang, setSelectedLang] = useState(detectInitialLang);
   const [items, setItems] = useState<SearchResultItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -93,6 +108,7 @@ export function CommandPalette() {
         const params = new URLSearchParams({ limit: '12' });
         if (query.trim()) params.set('q', query.trim());
         if (selectedKind) params.set('kind', selectedKind);
+        if (selectedLang) params.set('lang', selectedLang);
         const res = await fetch(`/api/search?${params.toString()}`, {
           signal: controller.signal,
         });
@@ -124,7 +140,7 @@ export function CommandPalette() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [open, query, selectedKind]);
+  }, [open, query, selectedKind, selectedLang]);
 
   useEffect(() => {
     itemRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' });
@@ -156,6 +172,7 @@ export function CommandPalette() {
   const fullSearchParams = new URLSearchParams();
   if (query.trim()) fullSearchParams.set('q', query.trim());
   if (selectedKind) fullSearchParams.set('kind', selectedKind);
+  if (selectedLang) fullSearchParams.set('lang', selectedLang);
   const fullSearchQuery = fullSearchParams.toString();
   const fullSearchHref = `/search${fullSearchQuery ? `?${fullSearchQuery}` : ''}`;
 
@@ -232,6 +249,26 @@ export function CommandPalette() {
                   }`}
                 >
                   {kf.label}
+                </button>
+              );
+            })}
+            <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
+            {LANG_FILTERS.map((lf) => {
+              const pressed = selectedLang === lf.key;
+              return (
+                <button
+                  key={`lang-${lf.key || 'all'}`}
+                  type="button"
+                  data-command-lang={lf.key}
+                  aria-pressed={pressed}
+                  onClick={() => setSelectedLang(lf.key)}
+                  className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                    pressed
+                      ? 'border-primary bg-primary/15 text-foreground'
+                      : 'border-border bg-surface text-muted-foreground hover:bg-accent hover:text-foreground'
+                  }`}
+                >
+                  {lf.label}
                 </button>
               );
             })}

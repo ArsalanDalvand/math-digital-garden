@@ -317,11 +317,33 @@ const kindMeta = Object.fromEntries(
       }
     });
 
+    function resolvePreviewTarget(anchor: HTMLAnchorElement): string {
+      const explicit = anchor.dataset.notePreview?.trim();
+      if (explicit) return explicit;
+      const href = anchor.getAttribute('href') || '';
+      if (!href.startsWith('/notes/')) return '';
+      const raw = href.slice('/notes/'.length).split(/[?#]/)[0] || '';
+      try {
+        return decodeURIComponent(raw).trim();
+      } catch {
+        return raw.trim();
+      }
+    }
+
+    function findPreviewAnchor(target: EventTarget | null): HTMLAnchorElement | null {
+      if (!(target instanceof Element)) return null;
+      const anchor = target.closest<HTMLAnchorElement>(
+        'a[data-note-preview], article.note a[href^="/notes/"]:not(.note-heading-anchor)',
+      );
+      if (!anchor || anchor.closest('#inline-note-preview')) return null;
+      return anchor;
+    }
+
     mainEl.addEventListener('mouseover', (event) => {
       if (isTouchPrimary()) return;
-      const anchor = (event.target as Element)?.closest<HTMLAnchorElement>('a[data-note-preview]');
-      if (!anchor || anchor.closest('#inline-note-preview')) return;
-      const slug = anchor.dataset.notePreview;
+      const anchor = findPreviewAnchor(event.target);
+      if (!anchor) return;
+      const slug = resolvePreviewTarget(anchor);
       if (!slug) return;
       clearTimeout(closeTimer);
       if (activeAnchor === anchor && isOpen()) return;
@@ -331,7 +353,7 @@ const kindMeta = Object.fromEntries(
     });
 
     mainEl.addEventListener('mouseout', (event) => {
-      const anchor = (event.target as Element)?.closest<HTMLAnchorElement>('a[data-note-preview]');
+      const anchor = findPreviewAnchor(event.target);
       if (!anchor) return;
       const to = event.relatedTarget as Node | null;
       if (to && (anchor.contains(to) || popup.contains(to))) return;
@@ -340,9 +362,9 @@ const kindMeta = Object.fromEntries(
 
     mainEl.addEventListener('focusin', (event) => {
       if (isTouchPrimary()) return;
-      const anchor = (event.target as Element)?.closest<HTMLAnchorElement>('a[data-note-preview]');
-      if (!anchor || anchor.closest('#inline-note-preview')) return;
-      const slug = anchor.dataset.notePreview;
+      const anchor = findPreviewAnchor(event.target);
+      if (!anchor) return;
+      const slug = resolvePreviewTarget(anchor);
       if (!slug) return;
       clearTimeout(closeTimer);
       clearTimeout(openTimer);
@@ -350,7 +372,7 @@ const kindMeta = Object.fromEntries(
     });
 
     mainEl.addEventListener('focusout', (event) => {
-      const anchor = (event.target as Element)?.closest<HTMLAnchorElement>('a[data-note-preview]');
+      const anchor = findPreviewAnchor(event.target);
       if (!anchor) return;
       const to = event.relatedTarget as Node | null;
       if (to && popup.contains(to)) return;

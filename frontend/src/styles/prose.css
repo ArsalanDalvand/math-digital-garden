@@ -13,6 +13,11 @@ math-field,
   unicode-bidi: isolate;
 }
 
+.atomic-inline-math {
+  padding-inline: 0.2em;
+  margin-inline: 0.12em;
+}
+
 .katex,
 code,
 pre {
@@ -26,8 +31,9 @@ pre {
 
 /* Prevent Tailwind v4 Preflight svg { display: block; height: auto } from distorting KaTeX roots/delimiters */
 .katex-html svg {
+  display: block;
   height: inherit;
-  display: inline;
+  left: 0;
 }
 
 @font-face {
@@ -2176,4 +2182,126 @@ details.umko-box[open] > summary.umko-box-title::after {
 .umko-param-btn.is-active {
   background: var(--primary-soft);
   border-color: var(--primary);
+}
+
+/* Exam Drill Mode Banner */
+.exam-drill-banner {
+  margin: 0 0 1rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: var(--radius-control);
+  border: 1px solid color-mix(in oklch, var(--primary) 45%, var(--border));
+  background: var(--primary-soft);
+  color: var(--foreground);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+/* Live completion badges inside Exercise Hub tables and Chapter Handout lists */
+article.note table a[data-note-preview][data-study-read='true']::after,
+article.note li a[data-note-preview][data-study-read='true']::after {
+  content: '✓';
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-inline-start: 0.35rem;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 9999px;
+  background: color-mix(in oklch, oklch(0.62 0.16 148) 18%, var(--surface));
+  color: oklch(0.45 0.16 148);
+  font-size: 0.7rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+:root[data-theme='dark'] article.note table a[data-note-preview][data-study-read='true']::after,
+:root[data-theme='dark'] article.note li a[data-note-preview][data-study-read='true']::after {
+  color: oklch(0.78 0.14 148);
+}
+
+article.note table a[data-note-preview][data-study-bookmarked='true']::before,
+article.note li a[data-note-preview][data-study-bookmarked='true']::before {
+  content: '★';
+  margin-inline-end: 0.25rem;
+  color: oklch(0.68 0.15 78);
+  font-size: 0.78em;
+}
+
+/* Counterexample Flashcard Mode on Exam Cheatsheets */
+article.note ol.is-flashcard-mode {
+  list-style: none;
+  padding-inline-start: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+article.note ol.is-flashcard-mode > li {
+  padding: 0.75rem 0.95rem;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+article.note ol.is-flashcard-mode > li:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+article.note ol.is-flashcard-mode > li:not(.is-revealed) > ul {
+  display: none;
+}
+
+article.note ol.is-flashcard-mode > li:not(.is-revealed)::after {
+  content: attr(data-flashcard-hint);
+  display: inline-block;
+  margin-top: 0.45rem;
+  padding: 0.16rem 0.55rem;
+  border-radius: 6px;
+  border: 1px dashed var(--border-strong);
+  background: var(--surface);
+  color: var(--primary-text);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+article.note ol.is-flashcard-mode > li.is-revealed {
+  border-color: color-mix(in oklch, var(--primary) 38%, var(--border));
+  background: var(--surface);
+}
+
+@media print {
+  .workspace-header,
+  .workspace-nav,
+  .workspace-tools,
+  .document-toolbar-stack,
+  .note-study-bar,
+  .note-lang-switcher,
+  .note-pager,
+  .note-connections,
+  .inline-note-preview {
+    display: none !important;
+  }
+
+  .workspace-grid {
+    display: block !important;
+  }
+
+  .workspace-main,
+  .workspace-document {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  article.note details:not(.mermaid-details):not(.note-meta-details)::details-content {
+    content-visibility: visible !important;
+    display: block !important;
+  }
+
+  article.note details > summary {
+    break-after: avoid;
+  }
 }

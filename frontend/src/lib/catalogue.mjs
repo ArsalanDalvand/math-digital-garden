@@ -349,7 +349,7 @@ export async function fetchBooks() {
 
 /**
  * Search indexed PostgreSQL notes with safe legacy fallback when /api/search is absent or mocked.
- * @param {{ q?: string; tag?: string; track?: string; kind?: string; book?: string; limit?: number; offset?: number }} [params]
+ * @param {{ q?: string; tag?: string; track?: string; kind?: string; book?: string; lang?: string; limit?: number; offset?: number }} [params]
  */
 export async function searchCatalogue(params = {}) {
   const origin = resolveOrigin();
@@ -358,6 +358,7 @@ export async function searchCatalogue(params = {}) {
   const track = typeof params.track === 'string' ? params.track : '';
   const kind = typeof params.kind === 'string' ? params.kind : '';
   const book = typeof params.book === 'string' ? params.book : '';
+  const lang = typeof params.lang === 'string' ? params.lang : '';
   const limit = Number.isInteger(params.limit) ? Number(params.limit) : 20;
   const offset = Number.isInteger(params.offset) ? Number(params.offset) : 0;
 
@@ -367,6 +368,7 @@ export async function searchCatalogue(params = {}) {
   if (track) qs.set('track', track);
   if (kind) qs.set('kind', kind);
   if (book) qs.set('book', book);
+  if (lang) qs.set('lang', lang);
   qs.set('limit', String(Math.max(1, Math.min(200, limit))));
   qs.set('offset', String(Math.max(0, offset)));
 

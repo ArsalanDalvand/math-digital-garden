@@ -1,0 +1,455 @@
+---
+import { Search, Shuffle } from 'lucide-react';
+
+interface Props {
+  noteLang?: 'fa' | 'en';
+  noteDir?: 'rtl' | 'ltr';
+}
+
+const { noteLang = 'fa', noteDir } = Astro.props;
+const isEn = noteLang === 'en';
+const dir: 'rtl' | 'ltr' = noteDir ?? (isEn ? 'ltr' : 'rtl');
+
+const difficultyChips = [
+  { key: 'all', label: isEn ? 'All Levels' : 'همه سطوح' },
+  { key: 'basic', label: isEn ? 'Basic' : 'پایه' },
+  { key: 'medium', label: isEn ? 'Intermediate' : 'میانی' },
+  { key: 'hard', label: isEn ? 'Advanced' : 'پیشرفته' },
+];
+
+const statusChips = [
+  { key: 'all', label: isEn ? 'All' : 'همه' },
+  { key: 'unsolved', label: isEn ? 'Unsolved' : 'حل‌نشده‌ها' },
+  { key: 'solved', label: isEn ? 'Solved ✓' : 'حل‌شده‌ها ✓' },
+  { key: 'bookmarked', label: isEn ? 'Exam ★' : 'نشان‌شده ★' },
+];
+---
+
+<section
+  class="exercise-hub-bar"
+  data-exercise-hub-bar
+  data-note-lang={noteLang}
+  dir={dir}
+  lang={noteLang}
+  aria-label={isEn ? 'Exercise Bank Controls' : 'کنترل‌های بانک تمرین'}
+>
+  <div class="exb-top">
+    <div>
+      <span class="exb-kicker">{isEn ? 'Exercise Mastery' : 'پیشرفت حل تمرین‌ها'}</span>
+      <div class="exb-progress-text" data-ex-progress>
+        {isEn ? 'Loading exercises…' : 'در حال محاسبهٔ پیشرفت…'}
+      </div>
+    </div>
+    <button
+      type="button"
+      class="exb-random-btn"
+      data-random-unsolved
+      title={isEn ? 'Pick a random unsolved problem' : 'انتخاب یک تمرین تصادفی حل‌نشده'}
+    >
+      <Shuffle size={14} aria-hidden="true" />
+      <span>{isEn ? 'Random Unsolved' : 'تمرین تصادفی حل‌نشده'}</span>
+    </button>
+  </div>
+
+  <div class="exb-track" aria-hidden="true">
+    <div class="exb-fill" data-ex-progress-bar style="width: 0%"></div>
+  </div>
+
+  <div class="exb-controls">
+    <div class="exb-search-wrap">
+      <Search size={14} aria-hidden="true" className="exb-search-icon" />
+      <input
+        type="search"
+        class="exb-search-input"
+        data-ex-search
+        placeholder={isEn ? 'Jump by # or keyword (e.g. 17)…' : 'شماره یا موضوع (مثلاً ۱۷)…'}
+        aria-label={isEn ? 'Filter exercises' : 'فیلتر تمرین‌ها'}
+      />
+    </div>
+
+    <div class="exb-chip-group" role="group" aria-label={isEn ? 'Difficulty' : 'سطح دشواری'}>
+      {difficultyChips.map((chip, idx) => (
+        <button
+          type="button"
+          class="exb-chip"
+          data-ex-diff={chip.key}
+          aria-pressed={idx === 0 ? 'true' : 'false'}
+        >
+          {chip.label}
+        </button>
+      ))}
+    </div>
+
+    <div class="exb-chip-group" role="group" aria-label={isEn ? 'Status' : 'وضعیت'}>
+      {statusChips.map((chip, idx) => (
+        <button
+          type="button"
+          class="exb-chip"
+          data-ex-status={chip.key}
+          aria-pressed={idx === 0 ? 'true' : 'false'}
+        >
+          {chip.label}
+        </button>
+      ))}
+    </div>
+  </div>
+</section>
+
+<script>
+  import { STUDY_STORAGE_KEY, parseStudyState, toggleStudySlug } from '../lib/study-state.mjs';
+
+  const normalizeDigits = (str: string) =>
+    str
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .toLowerCase()
+      .trim();
+
+  function classifyDifficulty(rawText: string): 'basic' | 'medium' | 'hard' {
+    const t = rawText.trim().toLowerCase();
+    if (/پیشرفته|advanced|hard|challenging/i.test(t)) return 'hard';
+    if (/میانی|intermediate|medium/i.test(t)) return 'medium';
+    return 'basic';
+  }
+
+  function initExerciseHubBar(): void {
+    const bar = document.querySelector<HTMLElement>('[data-exercise-hub-bar]');
+    const article =
+      document.querySelector<HTMLElement>('#main article.note[data-ai-scope="canonical"]') ||
+      document.querySelector<HTMLElement>('#main article.note:not([data-live-preview-body])');
+    if (!bar || !article) return;
+
+    const isEn = bar.dataset.noteLang === 'en';
+    const fmt = (n: number) => (isEn ? String(n) : n.toLocaleString('fa-IR'));
+    const rows = [...article.querySelectorAll<HTMLTableRowElement>('table tbody tr')];
+    if (!rows.length) return;
+
+    type RowRecord = {
+      tr: HTMLTableRowElement;
+      slug: string;
+      href: string;
+      difficulty: 'basic' | 'medium' | 'hard';
+      searchText: string;
+      checkBtn: HTMLButtonElement;
+    };
+
+    const records: RowRecord[] = [];
+    for (const tr of rows) {
+      const link = tr.querySelector<HTMLAnchorElement>('a[data-note-preview]');
+      const slug = (link?.dataset.notePreview || '').trim();
+      if (!link || !slug) continue;
+
+      const cells = [...tr.querySelectorAll('td')];
+      const diffText = cells[cells.length - 1]?.textContent || '';
+      const difficulty = classifyDifficulty(diffText);
+      const searchText = normalizeDigits(tr.textContent || '');
+
+      let checkBtn = tr.querySelector<HTMLButtonElement>('[data-ex-toggle-read]');
+      if (!checkBtn) {
+        checkBtn = document.createElement('button');
+        checkBtn.type = 'button';
+        checkBtn.className = 'ex-row-check';
+        checkBtn.dataset.exToggleRead = slug;
+        checkBtn.setAttribute('aria-pressed', 'false');
+        checkBtn.setAttribute('aria-label', isEn ? 'Toggle solved' : 'علامت حل‌شده');
+        checkBtn.title = isEn ? 'Mark solved / unsolved' : 'حل کردم / حل‌نشده';
+        checkBtn.textContent = '✓';
+        const hostCell = cells[1] || cells[0];
+        hostCell?.prepend(checkBtn);
+      }
+
+      records.push({
+        tr,
+        slug,
+        href: link.href,
+        difficulty,
+        searchText,
+        checkBtn,
+      });
+    }
+
+    let diffFilter = 'all';
+    let statusFilter = 'all';
+    let query = '';
+
+    const readProgress = () => {
+      try {
+        return parseStudyState(localStorage.getItem(STUDY_STORAGE_KEY));
+      } catch {
+        return { read: [], bookmarked: [] };
+      }
+    };
+
+    const sync = () => {
+      const state = readProgress();
+      const readSet = new Set(state.read);
+      const bookmarkSet = new Set(state.bookmarked);
+      const normQuery = normalizeDigits(query);
+
+      let solvedCount = 0;
+      for (const rec of records) {
+        const isSolved = readSet.has(rec.slug);
+        const isBm = bookmarkSet.has(rec.slug);
+        if (isSolved) solvedCount += 1;
+        rec.checkBtn.setAttribute('aria-pressed', isSolved ? 'true' : 'false');
+        rec.tr.dataset.exSolved = isSolved ? 'true' : 'false';
+
+        const matchDiff = diffFilter === 'all' || rec.difficulty === diffFilter;
+        const matchStatus =
+          statusFilter === 'all' ||
+          (statusFilter === 'solved' && isSolved) ||
+          (statusFilter === 'unsolved' && !isSolved) ||
+          (statusFilter === 'bookmarked' && isBm);
+        const matchSearch = !normQuery || rec.searchText.includes(normQuery);
+        rec.tr.hidden = !(matchDiff && matchStatus && matchSearch);
+      }
+
+      const total = records.length;
+      const pct = total > 0 ? Math.round((solvedCount / total) * 100) : 0;
+      const progEl = bar.querySelector<HTMLElement>('[data-ex-progress]');
+      if (progEl) {
+        progEl.textContent = isEn
+          ? `${solvedCount} of ${total} exercises solved (${pct}%)`
+          : `${fmt(solvedCount)} از ${fmt(total)} تمرین حل شده (${fmt(pct)}٪)`;
+      }
+      const fillEl = bar.querySelector<HTMLElement>('[data-ex-progress-bar]');
+      if (fillEl) fillEl.style.width = `${pct}%`;
+
+      const randBtn = bar.querySelector<HTMLButtonElement>('[data-random-unsolved]');
+      if (randBtn) {
+        const hasVisibleUnsolved = records.some(
+          (r) => !r.tr.hidden && !readSet.has(r.slug),
+        );
+        randBtn.disabled = !hasVisibleUnsolved && solvedCount >= total;
+      }
+    };
+
+    article.addEventListener('click', (event) => {
+      const btn = (event.target as HTMLElement)?.closest<HTMLButtonElement>('[data-ex-toggle-read]');
+      if (!btn) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const slug = (btn.dataset.exToggleRead || '').trim();
+      if (!slug) return;
+      const { nextState } = toggleStudySlug(readProgress(), 'read', slug);
+      try {
+        localStorage.setItem(STUDY_STORAGE_KEY, JSON.stringify(nextState));
+      } catch {}
+      window.dispatchEvent(new CustomEvent('garden:study-progress', { detail: nextState }));
+    });
+
+    bar.querySelectorAll<HTMLButtonElement>('[data-ex-diff]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        diffFilter = btn.dataset.exDiff || 'all';
+        bar.querySelectorAll<HTMLButtonElement>('[data-ex-diff]').forEach((b) => {
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+        sync();
+      });
+    });
+
+    bar.querySelectorAll<HTMLButtonElement>('[data-ex-status]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        statusFilter = btn.dataset.exStatus || 'all';
+        bar.querySelectorAll<HTMLButtonElement>('[data-ex-status]').forEach((b) => {
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+        sync();
+      });
+    });
+
+    const searchInput = bar.querySelector<HTMLInputElement>('[data-ex-search]');
+    searchInput?.addEventListener('input', () => {
+      query = searchInput.value || '';
+      sync();
+    });
+
+    bar.querySelector<HTMLButtonElement>('[data-random-unsolved]')?.addEventListener('click', () => {
+      const readSet = new Set(readProgress().read);
+      const candidates = records.filter((r) => !r.tr.hidden && !readSet.has(r.slug));
+      const pool = candidates.length ? candidates : records.filter((r) => !readSet.has(r.slug));
+      if (!pool.length) return;
+      const picked = pool[Math.floor(Math.random() * pool.length)];
+      if (picked?.href) window.location.assign(picked.href);
+    });
+
+    sync();
+    window.addEventListener('garden:study-progress', sync);
+    window.addEventListener('storage', (e) => {
+      if (e.key === STUDY_STORAGE_KEY) sync();
+    });
+  }
+
+  initExerciseHubBar();
+</script>
+
+<style>
+  .exercise-hub-bar {
+    margin: 0 0 1.4rem;
+    padding: 0.95rem 1.05rem;
+    border-radius: var(--radius-panel);
+    border: 1px solid color-mix(in oklch, oklch(0.65 0.16 45) 32%, var(--border));
+    background: color-mix(in oklch, oklch(0.65 0.16 45) 6%, var(--surface-subtle));
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+  }
+
+  .exb-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.85rem;
+  }
+
+  .exb-kicker {
+    display: block;
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--primary-text);
+  }
+
+  .exb-progress-text {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .exb-random-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 33px;
+    padding: 0.3rem 0.8rem;
+    border-radius: var(--radius-control);
+    border: 1px solid color-mix(in oklch, var(--primary) 50%, var(--border));
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-family: inherit;
+    font-size: 0.79rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .exb-random-btn:hover:not(:disabled) {
+    background: var(--primary-hover);
+  }
+
+  .exb-random-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .exb-track {
+    width: 100%;
+    height: 5px;
+    border-radius: 9999px;
+    background: var(--border);
+    overflow: hidden;
+  }
+
+  .exb-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background: oklch(0.58 0.16 148);
+    transition: width 160ms ease;
+  }
+
+  .exb-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.7rem;
+  }
+
+  .exb-search-wrap {
+    position: relative;
+    flex: 1 1 175px;
+    max-width: 240px;
+    display: flex;
+    align-items: center;
+  }
+
+  :global(.exb-search-icon) {
+    position: absolute;
+    inset-inline-start: 10px;
+    color: var(--muted-foreground);
+    pointer-events: none;
+  }
+
+  .exb-search-input {
+    width: 100%;
+    height: 30px;
+    padding: 0 10px;
+    padding-inline-start: 30px;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--foreground);
+    font-family: inherit;
+    font-size: 0.78rem;
+    outline: none;
+  }
+
+  .exb-chip-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .exb-chip {
+    min-height: 28px;
+    padding: 0.14rem 0.62rem;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted-foreground);
+    font-family: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .exb-chip[aria-pressed='true'] {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  :global(.ex-row-check) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    margin-inline-end: 0.45rem;
+    border-radius: 9999px;
+    border: 1.5px solid var(--border-strong);
+    background: var(--surface);
+    color: transparent;
+    font-size: 0.7rem;
+    font-weight: 800;
+    cursor: pointer;
+    vertical-align: middle;
+    padding: 0;
+  }
+
+  :global(.ex-row-check[aria-pressed='true']) {
+    background: oklch(0.58 0.16 148);
+    border-color: oklch(0.55 0.16 148);
+    color: #fff;
+  }
+
+  :global(article.note table tr[hidden]) {
+    display: none !important;
+  }
+
+  @media print {
+    .exercise-hub-bar,
+    :global(.ex-row-check) {
+      display: none !important;
+    }
+  }
+</style>

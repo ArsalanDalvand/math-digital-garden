@@ -1,0 +1,150 @@
+---
+interface Props {
+  noteLang?: 'fa' | 'en';
+  noteDir?: 'rtl' | 'ltr';
+}
+const { noteLang = 'fa', noteDir = 'rtl' } = Astro.props;
+const isEn = noteLang === 'en';
+const headingLabel = isEn ? 'On This Page' : 'در این صفحه';
+---
+
+<section
+  class="sticky-outline-panel"
+  data-sticky-outline
+  dir={noteDir}
+  lang={noteLang}
+  aria-label={headingLabel}
+  hidden
+>
+  <h3 class="sticky-outline-title">{headingLabel}</h3>
+  <nav class="sticky-outline-nav" data-sticky-outline-nav aria-label={headingLabel}></nav>
+</section>
+
+<script>
+  const panel = document.querySelector<HTMLElement>('[data-sticky-outline]');
+  const nav = panel?.querySelector<HTMLElement>('[data-sticky-outline-nav]');
+  const article = document.querySelector<HTMLElement>(
+    '#main article.note[data-ai-scope="canonical"], #main article.note:not([data-live-preview-body])',
+  );
+
+  if (panel && nav && article) {
+    function cleanHeadingLabel(heading: HTMLElement): string {
+      const clone = heading.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('.katex-mathml, .katex-copy-btn').forEach((n) => n.remove());
+      return (clone.textContent || '').replace(/\s+/g, ' ').trim();
+    }
+
+    const headings = Array.from(article.querySelectorAll<HTMLElement>('h2, h3')).filter(
+      (h) => Boolean(h.id) && Boolean(h.textContent?.trim()),
+    );
+
+    if (headings.length >= 2) {
+      const list = document.createElement('ul');
+      for (const h of headings) {
+        const text = cleanHeadingLabel(h);
+        if (!text) continue;
+        const li = document.createElement('li');
+        const link = document.createElement('a');
+        link.href = `#${encodeURIComponent(h.id)}`;
+        link.dataset.tocId = h.id;
+        link.dataset.depth = h.tagName.slice(1);
+        link.textContent = text;
+        li.append(link);
+        list.append(li);
+      }
+
+      if (list.children.length >= 2) {
+        nav.replaceChildren(list);
+        panel.hidden = false;
+
+        let activeId = headings[0].id;
+        const setActive = (id: string) => {
+          activeId = id;
+          for (const a of nav.querySelectorAll<HTMLAnchorElement>('a[data-toc-id]')) {
+            a.classList.toggle('is-active', a.dataset.tocId === activeId);
+          }
+        };
+        setActive(activeId);
+
+        const visible = new Set<string>();
+        const observer = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              const id = (entry.target as HTMLElement).id;
+              if (!id) continue;
+              if (entry.isIntersecting) visible.add(id);
+              else visible.delete(id);
+            }
+            if (visible.size > 0) {
+              const firstVisible = headings.find((h) => visible.has(h.id));
+              if (firstVisible) setActive(firstVisible.id);
+            } else {
+              const passed = headings.filter((h) => h.getBoundingClientRect().top <= 180);
+              setActive((passed[passed.length - 1] ?? headings[0]).id);
+            }
+          },
+          { rootMargin: '-110px 0px -65% 0px', threshold: 0 },
+        );
+        for (const h of headings) observer.observe(h);
+      }
+    }
+  }
+</script>
+
+<style>
+  .sticky-outline-panel {
+    margin-top: 1rem;
+    padding: 0.75rem 0.85rem;
+    border-radius: var(--radius-panel);
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+  }
+
+  .sticky-outline-title {
+    margin: 0 0 0.5rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--muted-foreground);
+    letter-spacing: -0.01em;
+  }
+
+  .sticky-outline-nav :global(ul) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    max-height: 36vh;
+    overflow-y: auto;
+  }
+
+  .sticky-outline-nav :global(a) {
+    display: block;
+    padding: 0.25rem 0.5rem;
+    border-radius: 5px;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    color: var(--muted-foreground);
+    text-decoration: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sticky-outline-nav :global(a[data-depth='3']) {
+    padding-inline-start: 1.1rem;
+    font-size: 0.74rem;
+  }
+
+  .sticky-outline-nav :global(a:hover) {
+    background: var(--surface-hover);
+    color: var(--foreground);
+  }
+
+  .sticky-outline-nav :global(a.is-active) {
+    background: var(--primary-soft);
+    color: var(--primary-text);
+    font-weight: 600;
+  }
+</style>

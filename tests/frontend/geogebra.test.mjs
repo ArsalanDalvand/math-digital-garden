@@ -51,3 +51,19 @@ test('rendered GeoGebra is a figure, not a decorated code block',async()=>{
  assert.match(html,/کد اصلی رسم/);
  assert.match(html,/f\(x\)=cosh\(x\)/);
 });
+
+test('GeoGebra explain bullets render inline KaTeX formulas cleanly', async () => {
+ const {renderMarkdown}=await import('../../frontend/src/lib/markdown.mjs');
+ const md=[
+  '```geogebra',
+  'appName: geometry',
+  'commands:',
+  '  - "P = (0.7, 0.7)"',
+  'explain:',
+  '  - "Point $P = (0.7, 0.7)$ lies in $B_2(\\\\mathbf{0}, 1)$."',
+  '```',
+ ].join('\n');
+ const html=await renderMarkdown(md);
+ assert.match(html,/<ul><li>Point <span class="katex">/);
+ assert.doesNotMatch(html,/<ul><li>[^<]*\$B_2/);
+});

@@ -232,4 +232,34 @@ describe('UMKO v2.0 Directives, Structured Proofs, Inline Directives & Sanitizat
     assert.doesNotMatch(cleanedXss, /data-evil/i);
     assert.doesNotMatch(cleanedXss, /type="submit"/i);
   });
+
+  it('preserves full data-umko-quiz JSON payloads larger than 500 chars through sanitizeRenderedHtml', async () => {
+    const md = [
+      '```quiz',
+      'id: large-rudin-quiz',
+      'cbm: true',
+      "prompt: 'Consider $K = \\\\{q \\\\in \\\\mathbb{Q} : 2 < q^2 < 3\\\\}$ with Euclidean metric $d(x, y) = |x - y|$ inside $\\\\mathbb{Q}$ and test whether $K$ is compact or only closed and bounded.'",
+      'options:',
+      "  - text: '$K$ is closed and bounded in $\\\\mathbb{Q}$, yet NOT compact in $\\\\mathbb{Q}$.'",
+      '    correct: true',
+      "    feedback: 'Because $\\\\sqrt{2}, \\\\sqrt{3} \\\\notin \\\\mathbb{Q}$, $K$ has an open cover with no finite subcover even though it is closed and bounded.'",
+      "  - text: '$K$ is compact by Heine-Borel inside $\\\\mathbb{Q}$.'",
+      '    correct: false',
+      "    feedback: 'Heine-Borel requires $\\\\mathbb{R}^k$, not $\\\\mathbb{Q}$.'",
+      '```',
+    ].join('\n');
+    const { html } = await runUmkoPipeline(md);
+    const match = html.match(/data-umko-quiz="([^"]+)"/);
+    assert.ok(match, 'expected data-umko-quiz attribute on host');
+    const decoded = match[1]
+      .replace(/&#x22;|&quot;/g, '"')
+      .replace(/&#x26;|&amp;/g, '&')
+      .replace(/&#x3C;|&lt;/g, '<')
+      .replace(/&#x3E;|&gt;/g, '>');
+    assert.ok(decoded.length > 500, `expected payload > 500 chars, got ${decoded.length}`);
+    const payload = JSON.parse(decoded);
+    assert.equal(payload.id, 'large-rudin-quiz');
+    assert.equal(payload.cbm, true);
+    assert.equal(payload.options.length, 2);
+  });
 });

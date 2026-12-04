@@ -16,10 +16,10 @@ const brandName =
 const FALLBACK_BOOKS = [
   {
     book_slug: 'foundations-to-topology',
-    title: 'از منطق و برهان تا توپولوژی متری',
+    title: 'مبانی منطق، برهان و نظریهٔ مجموعه‌ها',
     edition: 'UMKO v2.0 · دوزبانه',
     description:
-      'دورهٔ جامع ۸ فصلی از منطق گزاره‌ای و سوری، استراتژی‌های برهان، استقرا، نظریهٔ مجموعه‌ها، روابط و توابع، اصل انتخاب و شمارایی تا میدان اعداد حقیقی و توپولوژی متری رودین.',
+      'پیش‌نیاز جامع ۶ فصلی برای آنالیز ریاضی: منطق گزاره‌ای و سوری، استراتژی‌های برهان، استقرا، نظریهٔ مجموعه‌ها، روابط و توابع، اصل انتخاب و شمارایی.',
     note_count: 0,
     entry_slug: 'overview',
     entry_label: 'نقشهٔ راه دوره',
@@ -27,24 +27,59 @@ const FALLBACK_BOOKS = [
       { label: 'فصل ۱: منطق گزاره‌ای', slug: 'ch01-sentential-logic-handout' },
       { label: 'فصل ۳: استراتژی‌های برهان', slug: 'ch03-proof-strategies-handout' },
       { label: 'فصل ۶: ترتیب و شمارایی', slug: 'ch06-order-choice-and-countability-handout' },
-      { label: 'فصل ۸: توپولوژی متری', slug: 'ch08-rudin-basic-topology-handout' },
-      { label: 'Foundations to Metric Topology (EN)', slug: 'overview--en' },
+      { label: 'نسخهٔ انگلیسی (EN)', slug: 'overview--en' },
     ],
   },
   {
     book_slug: 'foundations-to-topology-en',
-    title: 'Foundations to Metric Topology (EN)',
-    edition: 'UMKO v2.0 · English',
+    title: 'Foundations: Logic, Proofs & Set Theory (EN)',
+    edition: 'UMKO 2.0 · English',
     description:
-      'Bilingual 8-chapter course covering sentential & quantificational logic, proof strategies, induction, sets & functions, order, choice & countability, real/Euclidean spaces, and basic metric topology.',
+      'Bilingual 6-chapter foundation covering sentential & quantificational logic, proof strategies, induction, sets & functions, order, choice & countability.',
     note_count: 0,
     entry_slug: 'overview--en',
     entry_label: 'Course Roadmap (EN)',
     highlights: [
       { label: 'Ch 1: Sentential Logic', slug: 'ch01-sentential-logic-handout--en' },
+      { label: 'Ch 3: Proof Strategies', slug: 'ch03-proof-strategies-handout--en' },
       { label: 'Ch 6: Order & Countability', slug: 'ch06-order-choice-and-countability-handout--en' },
-      { label: 'Ch 8: Basic Topology', slug: 'ch08-rudin-basic-topology-handout--en' },
       { label: 'نسخهٔ فارسی دوره', slug: 'overview' },
+    ],
+  },
+  {
+    book_slug: 'baby-rudin',
+    title: 'اصول آنالیز ریاضی (والتر رودین)',
+    edition: 'نسخهٔ کامل دوزبانه + حل ۵۰ تمرین',
+    description:
+      'مرجع جایگزین و خودآموز کتاب بیبی‌رودین: پوشش شماره‌به‌شمار قضایا و برهان‌های فصل‌های ۱ و ۲، مثال‌های ۲.۲۱، آزمایشگاه‌های تعاملی، خلاصهٔ شب امتحان و آزمون شبیه‌ساز.',
+    note_count: 0,
+    entry_slug: 'rudin-overview',
+    entry_label: 'نقشهٔ راه کل کتاب رودین',
+    highlights: [
+      { label: 'فصل ۱: اعداد حقیقی و مختلط', slug: 'ch07-real-and-euclidean-spaces-handout' },
+      { label: 'حل ۲۰ تمرین فصل ۱', slug: 'ch07-rudin-ch1-exercises-hub' },
+      { label: 'فصل ۲: توپولوژی پایه', slug: 'ch08-rudin-basic-topology-handout' },
+      { label: 'خلاصهٔ شب امتحان فصل ۲', slug: 'ch08-exam-cheatsheet-and-counterexamples' },
+      { label: 'آزمون شبیه‌ساز فصل ۲', slug: 'ch08-mock-midterm-exam' },
+      { label: 'حل ۳۰ تمرین فصل ۲', slug: 'ch08-rudin-ch2-exercises-hub' },
+    ],
+  },
+  {
+    book_slug: 'baby-rudin-en',
+    title: 'Principles of Mathematical Analysis (Walter Rudin)',
+    edition: 'Complete Bilingual Edition + 50 Solved Exercises',
+    description:
+      'Self-contained replacement for Baby Rudin: numbered theorems & step-by-step proofs for Chapters 1–2, Examples 2.21, interactive labs, exam cheatsheet & mock midterm.',
+    note_count: 0,
+    entry_slug: 'rudin-overview--en',
+    entry_label: 'Rudin Syllabus Roadmap',
+    highlights: [
+      { label: 'Ch 1: Real & Complex Fields', slug: 'ch07-real-and-euclidean-spaces-handout--en' },
+      { label: 'Ch 1 Solved Exercises (20)', slug: 'ch07-rudin-ch1-exercises-hub--en' },
+      { label: 'Ch 2: Basic Topology', slug: 'ch08-rudin-basic-topology-handout--en' },
+      { label: 'Ch 2 Exam Cheatsheet', slug: 'ch08-exam-cheatsheet-and-counterexamples--en' },
+      { label: 'Ch 2 Mock Midterm', slug: 'ch08-mock-midterm-exam--en' },
+      { label: 'Ch 2 Solved Exercises (30)', slug: 'ch08-rudin-ch2-exercises-hub--en' },
     ],
   },
   {
@@ -109,7 +144,7 @@ if (booksData?.books?.length) {
             name="q"
             type="search"
             maxlength="200"
-            placeholder="مثلاً فضای برداری، قضیه بعد، استقلال خطی، جمع مستقیم…"
+            placeholder="مثلاً قضیه هاینه–بورل، مجموعه کانتور، فشردگی، فضای برداری، پایه و بعد…"
             autocomplete="off"
           />
           <button type="submit" class="search-submit-btn">جست‌وجو</button>
@@ -117,12 +152,12 @@ if (booksData?.books?.length) {
         <div class="quick-tags">
           <span class="quick-tags-title">جست‌وجوی سریع:</span>
           <div class="tags-list">
+            <a href="/search?q=%D9%81%D8%B4%D8%B1%D8%AF%DA%AF%DB%8C">#فشردگی</a>
+            <a href="/search?q=%D9%87%D8%A7%DB%8C%D9%86%D9%87-%D8%A8%D9%88%D8%B1%D9%84">#هاینه_بورل</a>
+            <a href="/search?q=%D9%85%D8%AC%D9%85%D9%88%D8%B9%D9%87+%DA%A9%D8%A7%D9%86%D8%AA%D9%88%D8%B1">#مجموعه_کانتور</a>
+            <a href="/search?q=%D9%85%DB%8C%D8%AF%D8%A7%D9%86+%D9%85%D8%B1%D8%AA%D8%A8">#میدان_مرتب</a>
             <a href="/search?q=%D9%81%D8%B6%D8%A7%DB%8C+%D8%A8%D8%B1%D8%AF%D8%A7%D8%B1%DB%8C">#فضای_برداری</a>
-            <a href="/search?q=%D9%BE%D8%A7%DB%8C%D9%87+%D9%88+%D8%A8%D8%B9%D8%AF">#پایه_و_بعد</a>
             <a href="/search?q=%D8%A7%D8%B3%D8%AA%D9%82%D9%84%D8%A7%D9%84+%D8%AE%D8%B7%DB%8C">#استقلال_خطی</a>
-            <a href="/search?q=%D8%AC%D9%85%D8%B9+%D9%85%D8%B3%D8%AA%D9%82%DB%8C%D9%85">#جمع_مستقیم</a>
-            <a href="/search?q=%D8%B2%DB%8C%D8%B1%D9%81%D8%B6%D8%A7">#زیرفضا</a>
-            <a href="/search?q=%DA%AF%D8%B1%D8%A7%D8%B3%D9%85%D8%A7%D9%86">#فرمول_گراسمان</a>
           </div>
         </div>
       </form>
@@ -137,6 +172,28 @@ if (booksData?.books?.length) {
       </div>
     </header>
 
+    <section class="resume-card" data-study-resume hidden aria-labelledby="resume-heading">
+      <div class="resume-header">
+        <div class="resume-title-block">
+          <span class="resume-kicker" data-resume-meta>ادامهٔ مطالعه از جایی که متوقف شدید</span>
+          <h2 id="resume-heading" class="resume-heading" data-resume-title></h2>
+        </div>
+        <span class="resume-pill" data-resume-progress></span>
+      </div>
+      <div class="resume-track" aria-hidden="true">
+        <div class="resume-track-fill" data-resume-bar></div>
+      </div>
+      <div class="resume-actions">
+        <a class="action-btn primary-btn" data-resume-link href="/notes/">
+          <span>ادامهٔ مطالعه</span>
+          <ArrowLeft size={14} aria-hidden="true" />
+        </a>
+        <a class="action-btn secondary-btn" data-resume-next-link hidden href="/notes/">
+          <span data-resume-next-label>رفتن به بخش بعدی</span>
+        </a>
+      </div>
+    </section>
+
     <section class="kb-section" aria-labelledby="kb-heading">
       <div class="section-header">
         <h2 id="kb-heading" class="section-title">مجموعه‌ها و کتاب‌های فعال</h2>
@@ -149,7 +206,9 @@ if (booksData?.books?.length) {
 
       <div class="kb-grid">
         {activeBooks.map((book) => {
-          const isEnglishBook = book.book_slug === 'foundations-to-topology-en';
+          const isEnglishBook =
+            book.book_slug === 'foundations-to-topology-en' ||
+            book.book_slug === 'baby-rudin-en';
           const highlights = book.highlights || [];
           const hasEnglishOverviewLink = highlights.some((item) => item.slug === 'overview--en');
           return (
@@ -213,6 +272,81 @@ if (booksData?.books?.length) {
     </section>
   </div>
 </Reader>
+
+<script>
+  import {
+    STUDY_RESUME_STORAGE_KEY,
+    STUDY_STORAGE_KEY,
+    parseResumeState,
+    parseStudyState,
+  } from '../lib/study-state.mjs';
+
+  try {
+    const resume = parseResumeState(localStorage.getItem(STUDY_RESUME_STORAGE_KEY));
+    const progress = parseStudyState(localStorage.getItem(STUDY_STORAGE_KEY));
+    const card = document.querySelector<HTMLElement>('[data-study-resume]');
+    if (card && resume.latest?.slug) {
+      const entry = resume.latest;
+      const metaEl = card.querySelector<HTMLElement>('[data-resume-meta]');
+      const titleEl = card.querySelector<HTMLElement>('[data-resume-title]');
+      const progressEl = card.querySelector<HTMLElement>('[data-resume-progress]');
+      const barEl = card.querySelector<HTMLElement>('[data-resume-bar]');
+      const linkEl = card.querySelector<HTMLAnchorElement>('[data-resume-link]');
+      const nextEl = card.querySelector<HTMLAnchorElement>('[data-resume-next-link]');
+      const nextLabelEl = card.querySelector<HTMLElement>('[data-resume-next-label]');
+
+      const metaParts = [entry.bookLabel, entry.chapterLabel].filter(Boolean);
+      if (metaEl && metaParts.length) {
+        metaEl.textContent = `ادامهٔ مطالعه · ${metaParts.join(' · ')}`;
+      }
+      if (titleEl) titleEl.textContent = entry.title;
+      if (linkEl) linkEl.href = `/notes/${encodeURIComponent(entry.slug)}`;
+
+      const pct =
+        entry.total > 0 && entry.index >= 0
+          ? Math.min(100, Math.max(3, Math.round(((entry.index + 1) / entry.total) * 100)))
+          : 0;
+      if (progressEl) {
+        const readTotal = progress.read.length;
+        const posText =
+          entry.total > 0 && entry.index >= 0
+            ? `بخش ${(entry.index + 1).toLocaleString('fa-IR')} از ${entry.total.toLocaleString('fa-IR')}`
+            : '';
+        const readText = readTotal > 0 ? `${readTotal.toLocaleString('fa-IR')} بخش خوانده‌شده` : '';
+        progressEl.textContent = [posText, readText].filter(Boolean).join(' · ') || 'بازگشت سریع';
+      }
+      if (barEl) {
+        barEl.style.width = `${pct > 0 ? pct : 12}%`;
+      }
+      if (nextEl && entry.nextSlug) {
+        nextEl.href = `/notes/${encodeURIComponent(entry.nextSlug)}`;
+        if (nextLabelEl) {
+          nextLabelEl.textContent = entry.nextTitle
+            ? `بعدی: ${entry.nextTitle}`
+            : 'رفتن به بخش بعدی';
+        }
+        nextEl.hidden = false;
+      }
+      card.hidden = false;
+    }
+
+    for (const bookCard of document.querySelectorAll<HTMLElement>('[data-book-slug]')) {
+      const slug = bookCard.dataset.bookSlug || '';
+      const entry = resume.byBook[slug];
+      if (!entry) continue;
+      const actions = bookCard.querySelector<HTMLElement>('.card-actions');
+      if (!actions) continue;
+      const resumeBtn = document.createElement('a');
+      resumeBtn.href = `/notes/${encodeURIComponent(entry.slug)}`;
+      resumeBtn.className = 'action-btn resume-inline-btn';
+      const isEnBook = slug.endsWith('-en');
+      resumeBtn.textContent = isEnBook ? `Resume: ${entry.title}` : `ادامه: ${entry.title}`;
+      actions.prepend(resumeBtn);
+    }
+  } catch {
+    /* Ignore localStorage failures in restricted environments. */
+  }
+</script>
 
 <style>
   .home-container {
@@ -573,6 +707,88 @@ if (booksData?.books?.length) {
   .explore-link:hover {
     background: var(--primary-soft);
     border-color: color-mix(in oklch, var(--primary) 35%, transparent);
+  }
+
+  .resume-card {
+    padding: 1.1rem 1.25rem;
+    border-radius: 12px;
+    border: 1px solid color-mix(in oklch, var(--primary) 32%, var(--border));
+    background: color-mix(in oklch, var(--primary-soft) 45%, var(--card));
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .resume-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+  }
+
+  .resume-title-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+  }
+
+  .resume-kicker {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--primary-text);
+  }
+
+  .resume-heading {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--foreground);
+    line-height: 1.45;
+  }
+
+  .resume-pill {
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.16rem 0.6rem;
+    border-radius: 9999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .resume-track {
+    width: 100%;
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--border);
+    overflow: hidden;
+  }
+
+  .resume-track-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background: var(--primary);
+    width: 12%;
+  }
+
+  .resume-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  :global(.resume-inline-btn) {
+    background: color-mix(in oklch, oklch(0.62 0.16 148) 14%, var(--surface));
+    color: var(--foreground);
+    border: 1px solid color-mix(in oklch, oklch(0.62 0.16 148) 42%, var(--border));
+    font-weight: 600;
+  }
+
+  :global(.resume-inline-btn:hover) {
+    background: color-mix(in oklch, oklch(0.62 0.16 148) 22%, var(--surface));
   }
 
   .sr-only {

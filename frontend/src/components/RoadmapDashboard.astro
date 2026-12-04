@@ -1,0 +1,1065 @@
+---
+import { ArrowLeft, ArrowRight, BookOpen, Check, ClipboardCheck, Compass, Search } from 'lucide-react';
+import { noteHref } from '../lib/markdown.mjs';
+
+interface RoadmapItem {
+  slug: string;
+  title: string;
+  code: string;
+  cleanTitle: string;
+  kind: string;
+  subtype: string;
+  kindLabel: string;
+  kindColor: string;
+  filterBucket: 'theory' | 'lab' | 'exam' | 'exercise';
+}
+
+interface RoadmapStage {
+  label: string;
+  items: RoadmapItem[];
+}
+
+interface RoadmapChapter {
+  label: string;
+  stages: RoadmapStage[];
+  allSlugs: string[];
+  chapterAllSlugs: string[];
+  theorySlugs: string[];
+  specialSlugs: string[];
+  exerciseSlugs: string[];
+  totalCount: number;
+  handoutSlug: string;
+  exercisesSlug: string;
+  examSlug: string;
+}
+
+interface Props {
+  roadmap: {
+    bookLabel: string;
+    chapters: RoadmapChapter[];
+    totalCount: number;
+    bucketCounts: { theory: number; lab: number; exam: number; exercise: number };
+    trackSlugs: {
+      theory: string[];
+      exercise: string[];
+      special: string[];
+    };
+    quickLinks: {
+      startSlug: string;
+      examSlug: string;
+      exercisesSlug: string;
+      allSlugs: string[];
+    };
+  };
+  bookSlug?: string;
+  noteLang?: 'fa' | 'en';
+  noteDir?: 'rtl' | 'ltr';
+}
+
+const { roadmap, bookSlug = '', noteLang = 'fa', noteDir } = Astro.props;
+const isEn = noteLang === 'en';
+const dir: 'rtl' | 'ltr' = noteDir ?? (isEn ? 'ltr' : 'rtl');
+const fmtNum = (n: number) => (isEn ? String(n) : n.toLocaleString('fa-IR'));
+const { chapters, bucketCounts, trackSlugs, quickLinks } = roadmap;
+
+const filters = [
+  { key: 'all', label: isEn ? 'All Topics' : 'همه', show: true },
+  { key: 'unread', label: isEn ? 'Unread' : 'نخوانده‌ها', show: true },
+  { key: 'theory', label: isEn ? 'Theory & Proofs' : 'قضایا و مفاهیم', show: bucketCounts.theory > 0 },
+  { key: 'lab', label: isEn ? 'Interactive Labs' : 'آزمایشگاه‌ها', show: bucketCounts.lab > 0 },
+  { key: 'exam', label: isEn ? 'Traps & Exam' : 'دام‌ها و امتحان', show: bucketCounts.exam > 0 },
+  { key: 'bookmarked', label: isEn ? 'Bookmarked ★' : 'نشان‌شده‌ها ★', show: true },
+].filter((f) => f.show);
+
+const overallAllSlugs = [...new Set([...trackSlugs.theory, ...trackSlugs.special, ...trackSlugs.exercise])];
+---
+
+<section
+  class="roadmap-dashboard"
+  data-roadmap-dashboard
+  data-book-slug={bookSlug}
+  data-note-lang={noteLang}
+  data-all-slugs={JSON.stringify(overallAllSlugs)}
+  data-theory-slugs={JSON.stringify(trackSlugs.theory)}
+  data-exercise-slugs={JSON.stringify(trackSlugs.exercise)}
+  data-special-slugs={JSON.stringify(trackSlugs.special)}
+  data-start-slug={quickLinks.startSlug}
+  dir={dir}
+  lang={noteLang}
+  aria-label={isEn ? 'Interactive Book Roadmap' : 'نقشهٔ تعاملی کتاب'}
+>
+  <div class="roadmap-hero-card">
+    <div class="roadmap-hero-top">
+      <div class="roadmap-progress-summary">
+        <span class="roadmap-kicker">
+          {isEn ? 'Course Mastery' : 'پیشرفت کلی در کتاب'}
+        </span>
+        <div class="roadmap-progress-headline" data-roadmap-progress>
+          {isEn
+            ? `0 of ${overallAllSlugs.length} items completed (0%)`
+            : `۰ از ${fmtNum(overallAllSlugs.length)} بخش کامل شده (۰٪)`}
+        </div>
+      </div>
+
+      {quickLinks.startSlug && (
+        <a
+          class="roadmap-resume-cta"
+          data-roadmap-resume-btn
+          data-default-label={isEn ? 'Start Reading' : 'شروع مطالعه'}
+          data-resume-prefix={isEn ? 'Resume:' : 'ادامه:'}
+          href={noteHref(quickLinks.startSlug)}
+        >
+          <span class="roadmap-resume-text" data-roadmap-resume-text>
+            {isEn ? 'Start Reading' : 'شروع مطالعه'}
+          </span>
+          {isEn ? <ArrowRight size={14} aria-hidden="true" /> : <ArrowLeft size={14} aria-hidden="true" />}
+        </a>
+      )}
+    </div>
+
+    <div class="roadmap-progress-track" aria-hidden="true">
+      <div class="roadmap-progress-fill" data-roadmap-progress-bar style="width: 0%"></div>
+    </div>
+
+    <div class="roadmap-mastery-strip">
+      {trackSlugs.theory.length > 0 && (
+        <span class="roadmap-mastery-pill" data-track-pill="theory">
+          <BookOpen size={13} aria-hidden="true" />
+          <span data-track-text="theory">
+            {isEn
+              ? `Theory: 0 of ${trackSlugs.theory.length}`
+              : `نظریه و قضایا: ۰ از ${fmtNum(trackSlugs.theory.length)}`}
+          </span>
+        </span>
+      )}
+      {trackSlugs.exercise.length > 0 && (
+        <span class="roadmap-mastery-pill" data-track-pill="exercise">
+          <Compass size={13} aria-hidden="true" />
+          <span data-track-text="exercise">
+            {isEn
+              ? `Exercises: 0 of ${trackSlugs.exercise.length}`
+              : `تمرین‌ها: ۰ از ${fmtNum(trackSlugs.exercise.length)}`}
+          </span>
+        </span>
+      )}
+      {trackSlugs.special.length > 0 && (
+        <span class="roadmap-mastery-pill" data-track-pill="special">
+          <ClipboardCheck size={13} aria-hidden="true" />
+          <span data-track-text="special">
+            {isEn
+              ? `Labs & Exam: 0 of ${trackSlugs.special.length}`
+              : `آزمایشگاه و امتحان: ۰ از ${fmtNum(trackSlugs.special.length)}`}
+          </span>
+        </span>
+      )}
+    </div>
+
+    <div class="roadmap-quick-paths">
+      {quickLinks.startSlug && (
+        <a class="roadmap-path-btn" href={noteHref(quickLinks.startSlug)}>
+          <BookOpen size={14} aria-hidden="true" />
+          <span>{isEn ? 'Step-by-Step Textbook' : 'مطالعهٔ گام‌به‌گام'}</span>
+        </a>
+      )}
+      {quickLinks.examSlug && (
+        <a class="roadmap-path-btn" href={noteHref(quickLinks.examSlug)}>
+          <ClipboardCheck size={14} aria-hidden="true" />
+          <span>{isEn ? 'Exam Review & Mock Test' : 'مرور شب امتحان و آزمون'}</span>
+        </a>
+      )}
+      {quickLinks.exercisesSlug && (
+        <a class="roadmap-path-btn" href={noteHref(quickLinks.exercisesSlug)}>
+          <Compass size={14} aria-hidden="true" />
+          <span>{isEn ? 'Solved Exercise Bank' : 'بانک حل تمرین‌ها'}</span>
+        </a>
+      )}
+    </div>
+  </div>
+
+  <div class="roadmap-controls">
+    <div class="roadmap-search-wrap">
+      <Search size={14} aria-hidden="true" className="roadmap-search-icon" />
+      <input
+        type="search"
+        class="roadmap-search-input"
+        data-roadmap-search
+        placeholder={isEn ? 'Quick filter sections (e.g. 2.41, Cantor)…' : 'فیلتر سریع در این کتاب (مثلاً ۲.۴۱، کانتور)…'}
+        aria-label={isEn ? 'Filter sections in roadmap' : 'فیلتر سریع بخش‌های کتاب'}
+      />
+    </div>
+    <div class="roadmap-filter-bar" data-roadmap-filters role="toolbar" aria-label={isEn ? 'Filter roadmap items' : 'فیلتر موضوعی'}>
+      {filters.map((filter, idx) => (
+        <button
+          type="button"
+          class="roadmap-filter-chip"
+          data-roadmap-filter={filter.key}
+          aria-pressed={idx === 0 ? 'true' : 'false'}
+        >
+          {filter.label}
+        </button>
+      ))}
+    </div>
+  </div>
+
+  <p class="roadmap-empty-state" data-roadmap-empty hidden role="status">
+    {isEn
+      ? 'No sections match the active filter or search.'
+      : 'هیچ بخشی با فیلتر یا عبارت جست‌وجوشده مطابقت ندارد.'}
+  </p>
+
+  <div class="roadmap-chapters">
+    {chapters.map((chapter, chIdx) => (
+      <details
+        class="roadmap-chapter"
+        data-roadmap-chapter
+        data-default-open={chIdx < 2 ? 'true' : 'false'}
+        data-chapter-slugs={JSON.stringify(chapter.allSlugs)}
+        data-chapter-ex-slugs={JSON.stringify(chapter.exerciseSlugs)}
+        open={chIdx < 2}
+      >
+        <summary class="roadmap-chapter-summary">
+          <div class="roadmap-chapter-heading-wrap">
+            <span class="roadmap-chapter-title">{chapter.label}</span>
+            <span class="roadmap-chapter-pill" data-ch-progress>
+              {isEn
+                ? `0 of ${chapter.totalCount} done`
+                : `۰ از ${fmtNum(chapter.totalCount)} خوانده‌شده`}
+            </span>
+          </div>
+          <div class="roadmap-ch-mini-track" aria-hidden="true">
+            <div class="roadmap-ch-mini-fill" data-ch-bar style="width: 0%"></div>
+          </div>
+        </summary>
+
+        <div class="roadmap-chapter-body">
+          {(chapter.handoutSlug || chapter.examSlug) && (
+            <div class="roadmap-chapter-shortcuts">
+              {chapter.handoutSlug && (
+                <a class="roadmap-shortcut" href={noteHref(chapter.handoutSlug)}>
+                  <BookOpen size={13} aria-hidden="true" />
+                  <span>{isEn ? 'Chapter Guide & Narrative' : 'درسنامهٔ یکپارچه فصل'}</span>
+                </a>
+              )}
+              {chapter.examSlug && (
+                <a class="roadmap-shortcut" href={noteHref(chapter.examSlug)}>
+                  <ClipboardCheck size={13} aria-hidden="true" />
+                  <span>{isEn ? 'Exam Prep Kit' : 'بستهٔ شب امتحان'}</span>
+                </a>
+              )}
+            </div>
+          )}
+
+          {chapter.stages.map((stage) => (
+            <div class="roadmap-stage" data-roadmap-stage>
+              {stage.label && <h3 class="roadmap-stage-title">{stage.label}</h3>}
+              <ul class="roadmap-timeline">
+                {stage.items.map((item) => {
+                  const isSpecial = item.filterBucket === 'lab' || item.filterBucket === 'exam';
+                  return (
+                    <li
+                      class="roadmap-row-wrap"
+                      data-roadmap-item
+                      data-roadmap-slug={item.slug}
+                      data-roadmap-bucket={item.filterBucket}
+                      data-roadmap-search-text={`${item.title} ${item.slug}`.toLowerCase()}
+                    >
+                      <div class="roadmap-row">
+                        <button
+                          type="button"
+                          class="roadmap-check-btn"
+                          data-roadmap-toggle-read={item.slug}
+                          aria-pressed="false"
+                          aria-label={isEn ? `Mark ${item.cleanTitle} as read` : `علامت‌گذاری «${item.cleanTitle}» به عنوان خوانده‌شده`}
+                          title={isEn ? 'Toggle read' : 'خواندم / نخواندم'}
+                        >
+                          <Check size={12} strokeWidth={3} aria-hidden="true" />
+                        </button>
+                        {item.code && (
+                          <span class="roadmap-code">{item.code}</span>
+                        )}
+                        <a
+                          class="roadmap-row-link"
+                          href={noteHref(item.slug)}
+                          data-note-preview={item.slug}
+                          data-study-link-slug={item.slug}
+                        >
+                          <span class="roadmap-row-dot" style={`--kind-color: ${item.kindColor}`} aria-hidden="true"></span>
+                          <span class="roadmap-row-title">{item.cleanTitle}</span>
+                        </a>
+                        {isSpecial && item.kindLabel && (
+                          <span
+                            class={`roadmap-special-badge is-${item.filterBucket}`}
+                            style={`--kind-color: ${item.kindColor}`}
+                          >
+                            {item.kindLabel}
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+
+          {chapter.exercisesSlug && (
+            <div class="roadmap-ex-banner">
+              <div class="roadmap-ex-meta">
+                <strong>{isEn ? 'Chapter Exercise Bank' : 'بانک تمرین‌های حل‌شدهٔ این فصل'}</strong>
+                {chapter.exerciseSlugs.length > 0 && (
+                  <span class="roadmap-ex-count" data-ch-ex-progress>
+                    {isEn
+                      ? `0 of ${chapter.exerciseSlugs.length} solved`
+                      : `۰ از ${fmtNum(chapter.exerciseSlugs.length)} تمرین حل‌شده`}
+                  </span>
+                )}
+              </div>
+              <a class="roadmap-ex-link" href={noteHref(chapter.exercisesSlug)}>
+                <span>{isEn ? 'Open Exercise Bank' : 'ورود به بانک تمرین‌ها'}</span>
+                {isEn ? <ArrowRight size={14} aria-hidden="true" /> : <ArrowLeft size={14} aria-hidden="true" />}
+              </a>
+            </div>
+          )}
+        </div>
+      </details>
+    ))}
+  </div>
+</section>
+
+<script>
+  import {
+    STUDY_RESUME_STORAGE_KEY,
+    STUDY_STORAGE_KEY,
+    parseResumeState,
+    parseStudyState,
+    toggleStudySlug,
+  } from '../lib/study-state.mjs';
+
+  const noteHref = (slug: string) => `/notes/${encodeURIComponent(slug)}`;
+  const normalizeDigits = (str: string) =>
+    str
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .toLowerCase()
+      .trim();
+
+  function initRoadmapDashboard(): void {
+    const dash = document.querySelector<HTMLElement>('[data-roadmap-dashboard]');
+    if (!dash) return;
+
+    const isEn = dash.dataset.noteLang === 'en';
+    const bookSlug = dash.dataset.bookSlug || '';
+    const startSlug = dash.dataset.startSlug || '';
+    const fmt = (n: number) => (isEn ? String(n) : n.toLocaleString('fa-IR'));
+
+    const parseList = (raw?: string): string[] => {
+      try {
+        const parsed = JSON.parse(raw || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    };
+
+    const allSlugs = parseList(dash.dataset.allSlugs);
+    const theorySlugs = parseList(dash.dataset.theorySlugs);
+    const exerciseSlugs = parseList(dash.dataset.exerciseSlugs);
+    const specialSlugs = parseList(dash.dataset.specialSlugs);
+
+    let activeFilter = 'all';
+    let searchQuery = '';
+
+    const readProgress = () => {
+      try {
+        return parseStudyState(localStorage.getItem(STUDY_STORAGE_KEY));
+      } catch {
+        return { read: [], bookmarked: [] };
+      }
+    };
+
+    const syncProgressAndFilters = () => {
+      const state = readProgress();
+      const readSet = new Set(state.read);
+      const bookmarkSet = new Set(state.bookmarked);
+
+      const readTotal = allSlugs.filter((s) => readSet.has(s)).length;
+      const total = allSlugs.length;
+      const pct = total > 0 ? Math.round((readTotal / total) * 100) : 0;
+
+      const progText = dash.querySelector<HTMLElement>('[data-roadmap-progress]');
+      if (progText) {
+        progText.textContent = isEn
+          ? `${readTotal} of ${total} items completed (${pct}%)`
+          : `${fmt(readTotal)} از ${fmt(total)} بخش کامل شده (${fmt(pct)}٪)`;
+      }
+      const progBar = dash.querySelector<HTMLElement>('[data-roadmap-progress-bar]');
+      if (progBar) progBar.style.width = `${pct}%`;
+
+      const theoryDone = theorySlugs.filter((s) => readSet.has(s)).length;
+      const exDone = exerciseSlugs.filter((s) => readSet.has(s)).length;
+      const specDone = specialSlugs.filter((s) => readSet.has(s)).length;
+
+      const tEl = dash.querySelector<HTMLElement>('[data-track-text="theory"]');
+      if (tEl) {
+        tEl.textContent = isEn
+          ? `Theory: ${theoryDone} of ${theorySlugs.length}`
+          : `نظریه و قضایا: ${fmt(theoryDone)} از ${fmt(theorySlugs.length)}`;
+      }
+      const eEl = dash.querySelector<HTMLElement>('[data-track-text="exercise"]');
+      if (eEl) {
+        eEl.textContent = isEn
+          ? `Exercises: ${exDone} of ${exerciseSlugs.length}`
+          : `تمرین‌ها: ${fmt(exDone)} از ${fmt(exerciseSlugs.length)}`;
+      }
+      const sEl = dash.querySelector<HTMLElement>('[data-track-text="special"]');
+      if (sEl) {
+        sEl.textContent = isEn
+          ? `Labs & Exam: ${specDone} of ${specialSlugs.length}`
+          : `آزمایشگاه و امتحان: ${fmt(specDone)} از ${fmt(specialSlugs.length)}`;
+      }
+
+      const resumeBtn = dash.querySelector<HTMLAnchorElement>('[data-roadmap-resume-btn]');
+      const resumeText = dash.querySelector<HTMLElement>('[data-roadmap-resume-text]');
+      try {
+        const resume = parseResumeState(localStorage.getItem(STUDY_RESUME_STORAGE_KEY));
+        const bookResume = (bookSlug && resume.byBook[bookSlug]) || null;
+        if (resumeBtn && resumeText && bookResume?.slug && allSlugs.includes(bookResume.slug)) {
+          const targetSlug =
+            bookResume.nextSlug && readSet.has(bookResume.slug)
+              ? bookResume.nextSlug
+              : bookResume.slug;
+          const targetTitle =
+            targetSlug === bookResume.nextSlug && bookResume.nextTitle
+              ? bookResume.nextTitle
+              : bookResume.title;
+          resumeBtn.href = noteHref(targetSlug);
+          resumeText.textContent = `${resumeBtn.dataset.resumePrefix || ''} ${targetTitle}`;
+          resumeBtn.title = targetTitle;
+        } else if (resumeBtn && resumeText && startSlug) {
+          resumeBtn.href = noteHref(startSlug);
+          resumeText.textContent = resumeBtn.dataset.defaultLabel || '';
+        }
+      } catch {}
+
+      const normQuery = normalizeDigits(searchQuery);
+      let visibleTotal = 0;
+
+      for (const chEl of dash.querySelectorAll<HTMLDetailsElement>('[data-roadmap-chapter]')) {
+        const chSlugs = parseList(chEl.dataset.chapterSlugs);
+        const chExSlugs = parseList(chEl.dataset.chapterExSlugs);
+        const chRead = chSlugs.filter((s) => readSet.has(s)).length;
+        const chPct = chSlugs.length > 0 ? Math.round((chRead / chSlugs.length) * 100) : 0;
+
+        const chPill = chEl.querySelector<HTMLElement>('[data-ch-progress]');
+        if (chPill) {
+          chPill.textContent = isEn
+            ? `${chRead} of ${chSlugs.length} done`
+            : `${fmt(chRead)} از ${fmt(chSlugs.length)} خوانده‌شده`;
+        }
+        const chBar = chEl.querySelector<HTMLElement>('[data-ch-bar]');
+        if (chBar) chBar.style.width = `${chPct}%`;
+
+        const exPill = chEl.querySelector<HTMLElement>('[data-ch-ex-progress]');
+        if (exPill && chExSlugs.length > 0) {
+          const chExRead = chExSlugs.filter((s) => readSet.has(s)).length;
+          exPill.textContent = isEn
+            ? `${chExRead} of ${chExSlugs.length} solved`
+            : `${fmt(chExRead)} از ${fmt(chExSlugs.length)} تمرین حل‌شده`;
+        }
+
+        let chVisible = 0;
+        for (const stageEl of chEl.querySelectorAll<HTMLElement>('[data-roadmap-stage]')) {
+          let stageVisible = 0;
+          for (const itemEl of stageEl.querySelectorAll<HTMLElement>('[data-roadmap-item]')) {
+            const slug = itemEl.dataset.roadmapSlug || '';
+            const bucket = itemEl.dataset.roadmapBucket || 'theory';
+            const searchHaystack = normalizeDigits(itemEl.dataset.roadmapSearchText || '');
+            const isRead = readSet.has(slug);
+            const isBookmarked = bookmarkSet.has(slug);
+
+            const checkBtn = itemEl.querySelector<HTMLButtonElement>('[data-roadmap-toggle-read]');
+            if (checkBtn) checkBtn.setAttribute('aria-pressed', isRead ? 'true' : 'false');
+
+            const linkEl = itemEl.querySelector<HTMLElement>('[data-study-link-slug]');
+            if (linkEl) {
+              if (isRead) linkEl.dataset.studyRead = 'true';
+              else delete linkEl.dataset.studyRead;
+              if (isBookmarked) linkEl.dataset.studyBookmarked = 'true';
+              else delete linkEl.dataset.studyBookmarked;
+            }
+
+            const matchesCategory =
+              activeFilter === 'all' ||
+              (activeFilter === 'unread' && !isRead) ||
+              (activeFilter === 'bookmarked' && isBookmarked) ||
+              activeFilter === bucket;
+            const matchesSearch = !normQuery || searchHaystack.includes(normQuery);
+            const matches = matchesCategory && matchesSearch;
+
+            itemEl.hidden = !matches;
+            if (matches) {
+              stageVisible += 1;
+              chVisible += 1;
+              visibleTotal += 1;
+            }
+          }
+          stageEl.hidden = stageVisible === 0;
+        }
+        chEl.hidden = chVisible === 0;
+        if ((activeFilter !== 'all' || normQuery) && chVisible > 0) {
+          chEl.open = true;
+        } else if (activeFilter === 'all' && !normQuery) {
+          chEl.open = chEl.dataset.defaultOpen === 'true';
+        }
+      }
+
+      const emptyMsg = dash.querySelector<HTMLElement>('[data-roadmap-empty]');
+      if (emptyMsg) emptyMsg.hidden = visibleTotal > 0;
+    };
+
+    dash.addEventListener('click', (event) => {
+      const btn = (event.target as HTMLElement)?.closest<HTMLButtonElement>('[data-roadmap-toggle-read]');
+      if (!btn) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const targetSlug = (btn.dataset.roadmapToggleRead || '').trim();
+      if (!targetSlug) return;
+      const { nextState } = toggleStudySlug(readProgress(), 'read', targetSlug);
+      try {
+        localStorage.setItem(STUDY_STORAGE_KEY, JSON.stringify(nextState));
+      } catch {}
+      window.dispatchEvent(new CustomEvent('garden:study-progress', { detail: nextState }));
+    });
+
+    dash.querySelectorAll<HTMLButtonElement>('[data-roadmap-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeFilter = btn.dataset.roadmapFilter || 'all';
+        dash.querySelectorAll<HTMLButtonElement>('[data-roadmap-filter]').forEach((b) => {
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+        syncProgressAndFilters();
+      });
+    });
+
+    const searchInput = dash.querySelector<HTMLInputElement>('[data-roadmap-search]');
+    searchInput?.addEventListener('input', () => {
+      searchQuery = searchInput.value || '';
+      syncProgressAndFilters();
+    });
+
+    syncProgressAndFilters();
+    window.addEventListener('garden:study-progress', syncProgressAndFilters);
+    window.addEventListener('storage', (e) => {
+      if (e.key === STUDY_STORAGE_KEY || e.key === STUDY_RESUME_STORAGE_KEY) {
+        syncProgressAndFilters();
+      }
+    });
+  }
+
+  initRoadmapDashboard();
+</script>
+
+<style>
+  .roadmap-dashboard {
+    margin: 0 0 1.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+
+  .roadmap-hero-card {
+    padding: 1rem 1.15rem;
+    border-radius: var(--radius-panel);
+    border: 1px solid color-mix(in oklch, var(--primary) 24%, var(--border));
+    background: color-mix(in oklch, var(--primary-soft) 28%, var(--surface-subtle));
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .roadmap-hero-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.65rem 1rem;
+  }
+
+  .roadmap-kicker {
+    display: block;
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--primary-text);
+  }
+
+  .roadmap-progress-headline {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .roadmap-resume-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    max-width: min(100%, 24rem);
+    min-height: 34px;
+    padding: 0.32rem 0.85rem;
+    border-radius: var(--radius-control);
+    background: var(--primary);
+    color: var(--primary-foreground);
+    text-decoration: none;
+    font-size: 0.8rem;
+    font-weight: 600;
+    transition: background-color 140ms ease;
+  }
+
+  .roadmap-resume-cta:hover {
+    background: var(--primary-hover);
+  }
+
+  .roadmap-resume-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .roadmap-progress-track {
+    width: 100%;
+    height: 5px;
+    border-radius: 9999px;
+    background: var(--border);
+    overflow: hidden;
+  }
+
+  .roadmap-progress-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background: var(--primary);
+    transition: width 180ms ease;
+  }
+
+  .roadmap-mastery-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .roadmap-mastery-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .roadmap-quick-paths {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    padding-top: 0.2rem;
+    border-top: 1px dashed var(--border);
+  }
+
+  .roadmap-path-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    padding: 0.32rem 0.72rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--foreground);
+    text-decoration: none;
+    font-size: 0.79rem;
+    font-weight: 600;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .roadmap-path-btn:hover {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
+
+  .roadmap-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem 0.75rem;
+  }
+
+  .roadmap-search-wrap {
+    position: relative;
+    flex: 1 1 210px;
+    max-width: 300px;
+    display: flex;
+    align-items: center;
+  }
+
+  :global(.roadmap-search-icon) {
+    position: absolute;
+    inset-inline-start: 10px;
+    color: var(--muted-foreground);
+    pointer-events: none;
+  }
+
+  .roadmap-search-input {
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    padding-inline-start: 30px;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--foreground);
+    font-family: inherit;
+    font-size: 0.79rem;
+    outline: none;
+  }
+
+  .roadmap-search-input:focus {
+    border-color: var(--primary);
+  }
+
+  .roadmap-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .roadmap-filter-chip {
+    min-height: 28px;
+    padding: 0.16rem 0.68rem;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    color: var(--muted-foreground);
+    font-family: inherit;
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  }
+
+  .roadmap-filter-chip:hover {
+    background: var(--surface-hover);
+    color: var(--foreground);
+  }
+
+  .roadmap-filter-chip[aria-pressed='true'] {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .roadmap-empty-state {
+    margin: 0;
+    padding: 0.85rem 1rem;
+    border-radius: var(--radius-control);
+    border: 1px dashed var(--border);
+    color: var(--muted-foreground);
+    font-size: 0.84rem;
+    text-align: center;
+  }
+
+  .roadmap-chapters {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+  }
+
+  .roadmap-chapter {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  .roadmap-chapter-summary {
+    padding: 0.75rem 1rem;
+    background: var(--surface-subtle);
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.42rem;
+    user-select: none;
+  }
+
+  .roadmap-chapter-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .roadmap-chapter-heading-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .roadmap-chapter-title {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--foreground);
+  }
+
+  .roadmap-chapter-pill {
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 1px 8px;
+    border-radius: 9999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .roadmap-ch-mini-track {
+    width: 100%;
+    height: 3px;
+    border-radius: 9999px;
+    background: var(--border);
+    overflow: hidden;
+  }
+
+  .roadmap-ch-mini-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background: oklch(0.62 0.16 148);
+    transition: width 160ms ease;
+  }
+
+  .roadmap-chapter-body {
+    padding: 0.75rem 1rem 0.95rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .roadmap-chapter-shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .roadmap-shortcut {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.22rem 0.65rem;
+    border-radius: 7px;
+    border: 1px solid color-mix(in oklch, var(--primary) 30%, var(--border));
+    background: var(--primary-soft);
+    color: var(--primary-text);
+    text-decoration: none;
+    font-size: 0.77rem;
+    font-weight: 600;
+  }
+
+  .roadmap-shortcut:hover {
+    background: color-mix(in oklch, var(--primary) 20%, var(--surface));
+  }
+
+  .roadmap-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .roadmap-stage-title {
+    margin: 0;
+    padding-bottom: 0.25rem;
+    border-bottom: 1px dashed var(--border);
+    font-size: 0.81rem;
+    font-weight: 700;
+    color: var(--muted-foreground);
+  }
+
+  .roadmap-timeline {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .roadmap-row-wrap {
+    border-bottom: 1px solid color-mix(in oklch, var(--border) 55%, transparent);
+  }
+
+  .roadmap-row-wrap:last-child {
+    border-bottom: none;
+  }
+
+  .roadmap-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.38rem 0.25rem;
+    min-width: 0;
+  }
+
+  .roadmap-row:hover {
+    background: var(--surface-hover);
+    border-radius: 6px;
+  }
+
+  .roadmap-check-btn {
+    width: 20px;
+    height: 20px;
+    border-radius: 9999px;
+    border: 1.5px solid var(--border-strong);
+    background: var(--surface);
+    color: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    cursor: pointer;
+    padding: 0;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+
+  .roadmap-check-btn:hover {
+    border-color: oklch(0.58 0.16 148);
+  }
+
+  .roadmap-check-btn[aria-pressed='true'] {
+    background: oklch(0.58 0.16 148);
+    border-color: oklch(0.55 0.16 148);
+    color: #fff;
+  }
+
+  .roadmap-code {
+    flex-shrink: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .roadmap-row-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--foreground);
+    text-decoration: none;
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+
+  .roadmap-row-link:hover .roadmap-row-title {
+    color: var(--primary-text);
+    text-decoration: underline;
+  }
+
+  .roadmap-row-link[data-study-read='true'] .roadmap-row-title {
+    color: var(--muted-foreground);
+  }
+
+  .roadmap-row-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--kind-color);
+    flex-shrink: 0;
+  }
+
+  .roadmap-row-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 500;
+  }
+
+  .roadmap-special-badge {
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 1px 8px;
+    border-radius: 9999px;
+    background: color-mix(in oklch, var(--kind-color) 13%, var(--surface));
+    border: 1px solid color-mix(in oklch, var(--kind-color) 35%, var(--border));
+    color: var(--foreground);
+    white-space: nowrap;
+  }
+
+  .roadmap-ex-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.85rem;
+    padding: 0.65rem 0.85rem;
+    border-radius: var(--radius-control);
+    border: 1px solid color-mix(in oklch, oklch(0.65 0.16 45) 35%, var(--border));
+    background: color-mix(in oklch, oklch(0.65 0.16 45) 7%, var(--surface-subtle));
+  }
+
+  .roadmap-ex-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.65rem;
+    font-size: 0.82rem;
+  }
+
+  .roadmap-ex-count {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .roadmap-ex-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.28rem 0.72rem;
+    border-radius: 7px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--primary-text);
+    text-decoration: none;
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+
+  .roadmap-ex-link:hover {
+    background: var(--surface-hover);
+  }
+
+  @media (max-width: 640px) {
+    .roadmap-resume-cta {
+      width: 100%;
+      max-width: none;
+      justify-content: space-between;
+    }
+    .roadmap-search-wrap {
+      max-width: none;
+      flex-basis: 100%;
+    }
+  }
+
+  @media print {
+    .roadmap-controls,
+    .roadmap-resume-cta {
+      display: none !important;
+    }
+  }
+</style>

@@ -1,0 +1,357 @@
+---
+import { Layers, Play, RotateCcw, Timer } from 'lucide-react';
+
+interface Props {
+  mode: 'cheatsheet' | 'exam';
+  noteLang?: 'fa' | 'en';
+  noteDir?: 'rtl' | 'ltr';
+}
+
+const { mode, noteLang = 'fa', noteDir } = Astro.props;
+const isEn = noteLang === 'en';
+const dir: 'rtl' | 'ltr' = noteDir ?? (isEn ? 'ltr' : 'rtl');
+---
+
+<section
+  class="exam-prep-bar"
+  data-exam-prep-bar={mode}
+  data-note-lang={noteLang}
+  dir={dir}
+  lang={noteLang}
+  aria-label={mode === 'exam' ? (isEn ? 'Exam Simulator Controls' : 'کنترل آزمون شبیه‌ساز') : (isEn ? 'Flashcard Review Controls' : 'مرور فلش‌کارت مثال‌های نقض')}
+>
+  {mode === 'cheatsheet' ? (
+    <div class="epb-row">
+      <div class="epb-info">
+        <Layers size={16} aria-hidden="true" className="epb-icon" />
+        <div>
+          <strong>{isEn ? 'Counterexample Flashcard Mode' : 'حالت فلش‌کارت مثال‌های نقض'}</strong>
+          <span>
+            {isEn
+              ? 'Hide the counterexamples below and test yourself on each false claim first.'
+              : 'مثال‌های نقض زیر را بپوشانید؛ ابتدا خودتان نقض هر ادعای غلط را حدس بزنید و سپس کلیک کنید.'}
+          </span>
+        </div>
+      </div>
+      <div class="epb-actions">
+        <button
+          type="button"
+          class="epb-btn epb-btn-primary"
+          data-flashcard-toggle
+          aria-pressed="false"
+        >
+          {isEn ? 'Enable Flashcards' : 'فعال‌سازی فلش‌کارت'}
+        </button>
+        <button type="button" class="epb-btn" data-flashcard-reveal-all hidden>
+          {isEn ? 'Reveal All' : 'نمایش همه'}
+        </button>
+        <button type="button" class="epb-btn" data-flashcard-hide-all hidden>
+          {isEn ? 'Hide All' : 'پوشاندن همه'}
+        </button>
+      </div>
+    </div>
+  ) : (
+    <div class="epb-row" data-exam-timer>
+      <div class="epb-info">
+        <Timer size={16} aria-hidden="true" className="epb-icon" />
+        <div>
+          <strong>{isEn ? 'Mock Exam Timer & Scoreboard' : 'کرنومتر و کارنامهٔ شبیه‌ساز امتحان'}</strong>
+          <span data-exam-answered-count>
+            {isEn ? 'Calculating questions…' : 'در حال شمارش پرسش‌ها…'}
+          </span>
+        </div>
+      </div>
+      <div class="epb-actions">
+        <span class="epb-clock" dir="ltr" data-timer-display>45:00</span>
+        <button type="button" class="epb-btn epb-btn-primary" data-timer-toggle aria-pressed="false">
+          <Play size={13} aria-hidden="true" />
+          <span data-timer-toggle-text>{isEn ? 'Start 45m' : 'شروع ۴۵ دقیقه'}</span>
+        </button>
+        <button
+          type="button"
+          class="epb-btn"
+          data-timer-reset
+          aria-label={isEn ? 'Reset timer' : 'بازنشانی زمان'}
+          title={isEn ? 'Reset 45:00' : 'بازنشانی ۴۵ دقیقه'}
+        >
+          <RotateCcw size={13} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  )}
+</section>
+
+<script>
+  function initExamPrepBar(): void {
+    const bar = document.querySelector<HTMLElement>('[data-exam-prep-bar]');
+    const article =
+      document.querySelector<HTMLElement>('#main article.note[data-ai-scope="canonical"]') ||
+      document.querySelector<HTMLElement>('#main article.note:not([data-live-preview-body])');
+    if (!bar || !article) return;
+    const isEn = bar.dataset.noteLang === 'en';
+    const mode = bar.dataset.examPrepBar;
+
+    if (mode === 'cheatsheet') {
+      const toggleBtn = bar.querySelector<HTMLButtonElement>('[data-flashcard-toggle]');
+      const revealAllBtn = bar.querySelector<HTMLButtonElement>('[data-flashcard-reveal-all]');
+      const hideAllBtn = bar.querySelector<HTMLButtonElement>('[data-flashcard-hide-all]');
+
+      const lists = [...article.querySelectorAll<HTMLOListElement>('ol')].filter((ol) =>
+        Boolean(ol.querySelector(':scope > li > ul')),
+      );
+      if (!lists.length || !toggleBtn) return;
+
+      const hintLabel = isEn
+        ? 'Tap to reveal counterexample & reason'
+        : 'برای دیدن مثال نقض و علت شکست کلیک کنید';
+
+      for (const ol of lists) {
+        for (const li of ol.querySelectorAll<HTMLLIElement>(':scope > li')) {
+          li.dataset.flashcardHint = hintLabel;
+        }
+      }
+
+      let active = false;
+      const setFlashcardMode = (next: boolean) => {
+        active = next;
+        toggleBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        toggleBtn.textContent = active
+          ? isEn
+            ? 'Exit Flashcards'
+            : 'خروج از حالت فلش‌کارت'
+          : isEn
+            ? 'Enable Flashcards'
+            : 'فعال‌سازی فلش‌کارت';
+        if (revealAllBtn) revealAllBtn.hidden = !active;
+        if (hideAllBtn) hideAllBtn.hidden = !active;
+        for (const ol of lists) {
+          ol.classList.toggle('is-flashcard-mode', active);
+          if (!active) {
+            ol.querySelectorAll<HTMLLIElement>(':scope > li.is-revealed').forEach((li) =>
+              li.classList.remove('is-revealed'),
+            );
+          }
+        }
+      };
+
+      toggleBtn.addEventListener('click', () => setFlashcardMode(!active));
+      revealAllBtn?.addEventListener('click', () => {
+        for (const ol of lists) {
+          ol.querySelectorAll<HTMLLIElement>(':scope > li').forEach((li) =>
+            li.classList.add('is-revealed'),
+          );
+        }
+      });
+      hideAllBtn?.addEventListener('click', () => {
+        for (const ol of lists) {
+          ol.querySelectorAll<HTMLLIElement>(':scope > li').forEach((li) =>
+            li.classList.remove('is-revealed'),
+          );
+        }
+      });
+
+      article.addEventListener('click', (event) => {
+        if (!active) return;
+        const target = event.target as HTMLElement | null;
+        if (target?.closest('a')) return;
+        const li = target?.closest<HTMLLIElement>('ol.is-flashcard-mode > li');
+        if (li) li.classList.toggle('is-revealed');
+      });
+    } else if (mode === 'exam') {
+      const display = bar.querySelector<HTMLElement>('[data-timer-display]');
+      const toggleBtn = bar.querySelector<HTMLButtonElement>('[data-timer-toggle]');
+      const toggleText = bar.querySelector<HTMLElement>('[data-timer-toggle-text]');
+      const resetBtn = bar.querySelector<HTMLButtonElement>('[data-timer-reset]');
+      const answeredEl = bar.querySelector<HTMLElement>('[data-exam-answered-count]');
+
+      const DEFAULT_SECONDS = 45 * 60;
+      let remaining = DEFAULT_SECONDS;
+      let timerId: number | undefined;
+      let running = false;
+
+      const formatClock = (secs: number) => {
+        const m = Math.floor(secs / 60);
+        const s = secs % 60;
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      };
+
+      const renderClock = () => {
+        if (display) {
+          display.textContent = formatClock(remaining);
+          display.dataset.expired = remaining <= 0 ? 'true' : 'false';
+        }
+      };
+
+      const stopTimer = () => {
+        running = false;
+        if (timerId !== undefined) {
+          window.clearInterval(timerId);
+          timerId = undefined;
+        }
+        toggleBtn?.setAttribute('aria-pressed', 'false');
+        if (toggleText) toggleText.textContent = isEn ? 'Resume' : 'ادامه';
+      };
+
+      toggleBtn?.addEventListener('click', () => {
+        if (running) {
+          stopTimer();
+          return;
+        }
+        if (remaining <= 0) remaining = DEFAULT_SECONDS;
+        running = true;
+        toggleBtn.setAttribute('aria-pressed', 'true');
+        if (toggleText) toggleText.textContent = isEn ? 'Pause' : 'توقف';
+        timerId = window.setInterval(() => {
+          remaining = Math.max(0, remaining - 1);
+          renderClock();
+          if (remaining === 0) stopTimer();
+        }, 1000);
+      });
+
+      resetBtn?.addEventListener('click', () => {
+        stopTimer();
+        remaining = DEFAULT_SECONDS;
+        renderClock();
+        if (toggleText) toggleText.textContent = isEn ? 'Start 45m' : 'شروع ۴۵ دقیقه';
+      });
+
+      const fmt = (n: number) => (isEn ? String(n) : n.toLocaleString('fa-IR'));
+      const updateAnsweredCount = () => {
+        if (!answeredEl) return;
+        const quizCards = article.querySelectorAll<HTMLElement>('.umko-quiz, .umko-quick-check');
+        const total = quizCards.length;
+        const answered = [...quizCards].filter(
+          (card) =>
+            card.classList.contains('is-correct') ||
+            card.classList.contains('is-wrong') ||
+            Boolean(card.querySelector('[aria-pressed="true"]')),
+        ).length;
+        const correct = [...quizCards].filter((card) =>
+          card.classList.contains('is-correct'),
+        ).length;
+        answeredEl.textContent = isEn
+          ? `${answered} of ${total} interactive items answered (${correct} correct)`
+          : `${fmt(answered)} از ${fmt(total)} پرسش تعاملی پاسخ داده شده (${fmt(correct)} درست)`;
+      };
+
+      renderClock();
+      updateAnsweredCount();
+      article.addEventListener('click', () => {
+        window.requestAnimationFrame(updateAnsweredCount);
+      });
+    }
+  }
+
+  initExamPrepBar();
+</script>
+
+<style>
+  .exam-prep-bar {
+    margin: 0 0 1.4rem;
+    padding: 0.85rem 1.05rem;
+    border-radius: var(--radius-panel);
+    border: 1px solid color-mix(in oklch, var(--primary) 26%, var(--border));
+    background: color-mix(in oklch, var(--primary-soft) 24%, var(--surface-subtle));
+  }
+
+  .epb-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.65rem 1rem;
+  }
+
+  .epb-info {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+
+  :global(.epb-icon) {
+    color: var(--primary-text);
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  .epb-info strong {
+    display: block;
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--foreground);
+  }
+
+  .epb-info span {
+    display: block;
+    font-size: 0.77rem;
+    color: var(--muted-foreground);
+    line-height: 1.5;
+  }
+
+  .epb-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .epb-clock {
+    padding: 0.25rem 0.65rem;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--foreground);
+    font-family: var(--font-mono, monospace);
+    font-size: 0.88rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .epb-clock[data-expired='true'] {
+    color: var(--destructive);
+    border-color: var(--destructive);
+  }
+
+  .epb-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 32px;
+    padding: 0.25rem 0.72rem;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--foreground);
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .epb-btn:hover {
+    background: var(--surface-hover);
+  }
+
+  .epb-btn-primary {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .epb-btn-primary:hover {
+    background: var(--primary-hover);
+  }
+
+  .epb-btn-primary[aria-pressed='true'] {
+    background: color-mix(in oklch, oklch(0.65 0.16 45) 18%, var(--surface));
+    border-color: color-mix(in oklch, oklch(0.65 0.16 45) 45%, var(--border));
+    color: var(--foreground);
+  }
+
+  @media print {
+    .exam-prep-bar {
+      display: none !important;
+    }
+  }
+</style>

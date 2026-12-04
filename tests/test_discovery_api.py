@@ -304,19 +304,19 @@ def test_bilingual_note_lookup_and_books_catalogue():
     assert fa_book["lang"] == "fa"
     assert fa_book["title"] == "از منطق و برهان تا توپولوژی متری"
     assert fa_book["entry_slug"] == "overview"
-    assert [h["slug"] for h in fa_book["highlights"]] == [
-        "overview",
-        "ch08-rudin-basic-topology-handout",
-    ]
+    assert [h["slug"] for h in fa_book["highlights"]] == ["overview"]
 
     en_book = by_book["foundations-to-topology-en"]
     assert en_book["lang"] == "en"
-    assert en_book["title"] == "Foundations to Metric Topology (English)"
+    assert en_book["title"] == "Foundations: Logic, Proofs & Set Theory (EN)"
     assert en_book["entry_slug"] == "overview--en"
-    assert [h["slug"] for h in en_book["highlights"]] == [
-        "overview--en",
-        "ch08-rudin-basic-topology-handout--en",
-    ]
+    assert [h["slug"] for h in en_book["highlights"]] == ["overview--en"]
+
+    # Digit normalization helper produces both ASCII & Persian digit variants
+    from backend.app.discovery import _digit_variants
+
+    assert _digit_variants("2.41") == ["2.41", "۲.۴۱"]
+    assert _digit_variants("قضیه ۲.۳۵") == ["قضیه ۲.۳۵", "قضیه 2.35"]
 
     # Sitemap surfaces localized slogan and lang
     sitemap = build_sitemap_from_rows(rows, [])
@@ -461,3 +461,23 @@ async def test_postgres_search_graph_and_books_end_to_end():
                 assert isinstance(NoteEdge.__tablename__, str)
         await tx.rollback()
     await engine.dispose()
+
+
+def test_extract_search_snippet_strips_umko_directives_and_code_blocks():
+    from backend.app.discovery import extract_search_snippet
+
+    md = (
+        "---\nslug: sample\n---\n\n"
+        ":::abstract[هدف آزمایشگاه]\n"
+        "این آزمایشگاه تعاملی :hyp[مجموعه $S$]{#H1} "
+        "و [[cantor-set|مجموعه کانتور]] را بررسی می‌کند.\n"
+        ":::\n"
+        "```geogebra\nid: hidden\n```\n"
+    )
+    snip = extract_search_snippet(md, "")
+    assert ":::abstract" not in snip
+    assert ":hyp[" not in snip
+    assert "```geogebra" not in snip
+    assert "مجموعه کانتور" in snip
+    assert "مجموعه $S$" in snip
+

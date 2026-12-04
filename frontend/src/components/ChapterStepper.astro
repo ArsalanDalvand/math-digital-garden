@@ -1,0 +1,343 @@
+---
+import { ArrowLeft, ArrowRight, Check, ClipboardCheck, Compass } from 'lucide-react';
+import { noteHref } from '../lib/markdown.mjs';
+
+interface ChapterStage {
+  label: string;
+  slugs: string[];
+  firstSlug: string;
+}
+
+interface Props {
+  guide: {
+    bookLabel: string;
+    chapterLabel: string;
+    stages: ChapterStage[];
+    allSlugs: string[];
+    exercisesSlug: string;
+    examSlug: string;
+  };
+  noteLang?: 'fa' | 'en';
+  noteDir?: 'rtl' | 'ltr';
+}
+
+const { guide, noteLang = 'fa', noteDir } = Astro.props;
+const isEn = noteLang === 'en';
+const dir: 'rtl' | 'ltr' = noteDir ?? (isEn ? 'ltr' : 'rtl');
+const fmtNum = (n: number) => (isEn ? String(n) : n.toLocaleString('fa-IR'));
+---
+
+<section
+  class="chapter-stepper-card"
+  data-chapter-stepper
+  data-note-lang={noteLang}
+  data-all-slugs={JSON.stringify(guide.allSlugs)}
+  dir={dir}
+  lang={noteLang}
+  aria-label={isEn ? 'Chapter study stages' : 'مراحل مطالعهٔ این فصل'}
+>
+  <div class="cs-head">
+    <div>
+      <span class="cs-kicker">{guide.chapterLabel}</span>
+      <div class="cs-progress-text" data-cs-progress>
+        {isEn
+          ? `0 of ${guide.allSlugs.length} chapter items completed`
+          : `۰ از ${fmtNum(guide.allSlugs.length)} بخش این فصل خوانده شده`}
+      </div>
+    </div>
+    <div class="cs-actions">
+      {guide.allSlugs.length > 0 && (
+        <a
+          class="cs-continue-btn"
+          data-chapter-continue
+          data-default-label={isEn ? 'Start First Section' : 'شروع از اولین بخش نخوانده'}
+          data-done-label={isEn ? 'Chapter Completed — Review Again' : 'فصل کامل شد — مرور دوباره'}
+          href={noteHref(guide.allSlugs[0])}
+        >
+          <span data-cs-continue-label>
+            {isEn ? 'Start First Section' : 'شروع از اولین بخش نخوانده'}
+          </span>
+          {isEn ? <ArrowRight size={14} aria-hidden="true" /> : <ArrowLeft size={14} aria-hidden="true" />}
+        </a>
+      )}
+      {guide.exercisesSlug && (
+        <a class="cs-secondary-btn" href={noteHref(guide.exercisesSlug)}>
+          <Compass size={13} aria-hidden="true" />
+          <span>{isEn ? 'Exercises' : 'تمرین‌های فصل'}</span>
+        </a>
+      )}
+      {guide.examSlug && (
+        <a class="cs-secondary-btn" href={noteHref(guide.examSlug)}>
+          <ClipboardCheck size={13} aria-hidden="true" />
+          <span>{isEn ? 'Exam Prep' : 'شب امتحان'}</span>
+        </a>
+      )}
+    </div>
+  </div>
+
+  {guide.stages.length > 1 && (
+    <ol class="cs-stages">
+      {guide.stages.map((st, idx) => (
+        <li
+          class="cs-stage-item"
+          data-cs-stage
+          data-stage-slugs={JSON.stringify(st.slugs)}
+        >
+          <a
+            class="cs-stage-link"
+            href={st.firstSlug ? noteHref(st.firstSlug) : '#'}
+          >
+            <span class="cs-stage-num" data-cs-stage-num>
+              <span class="cs-num-text">{fmtNum(idx + 1)}</span>
+              <Check size={12} strokeWidth={3} className="cs-check-icon" aria-hidden="true" />
+            </span>
+            <span class="cs-stage-body">
+              <strong class="cs-stage-title">{st.label}</strong>
+              <span class="cs-stage-count" data-cs-stage-count>
+                {isEn ? `0 of ${st.slugs.length}` : `۰ از ${fmtNum(st.slugs.length)}`}
+              </span>
+            </span>
+          </a>
+        </li>
+      ))}
+    </ol>
+  )}
+</section>
+
+<script>
+  import { STUDY_STORAGE_KEY, parseStudyState } from '../lib/study-state.mjs';
+
+  const noteHref = (slug: string) => `/notes/${encodeURIComponent(slug)}`;
+
+  function initChapterStepper(): void {
+    const el = document.querySelector<HTMLElement>('[data-chapter-stepper]');
+    if (!el) return;
+    const isEn = el.dataset.noteLang === 'en';
+    const fmt = (n: number) => (isEn ? String(n) : n.toLocaleString('fa-IR'));
+    const parseArr = (raw?: string): string[] => {
+      try {
+        const parsed = JSON.parse(raw || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    };
+    const allSlugs = parseArr(el.dataset.allSlugs);
+
+    const sync = () => {
+      let readSet = new Set<string>();
+      try {
+        readSet = new Set(parseStudyState(localStorage.getItem(STUDY_STORAGE_KEY)).read);
+      } catch {}
+
+      const totalDone = allSlugs.filter((s) => readSet.has(s)).length;
+      const progEl = el.querySelector<HTMLElement>('[data-cs-progress]');
+      if (progEl) {
+        progEl.textContent = isEn
+          ? `${totalDone} of ${allSlugs.length} chapter items completed`
+          : `${fmt(totalDone)} از ${fmt(allSlugs.length)} بخش این فصل خوانده شده`;
+      }
+
+      const nextUnread = allSlugs.find((s) => !readSet.has(s));
+      const contBtn = el.querySelector<HTMLAnchorElement>('[data-chapter-continue]');
+      const contLabel = el.querySelector<HTMLElement>('[data-cs-continue-label]');
+      if (contBtn && contLabel && allSlugs.length > 0) {
+        if (nextUnread) {
+          contBtn.href = noteHref(nextUnread);
+          contLabel.textContent = contBtn.dataset.defaultLabel || '';
+        } else {
+          contBtn.href = noteHref(allSlugs[0]);
+          contLabel.textContent = contBtn.dataset.doneLabel || '';
+        }
+      }
+
+      for (const stageEl of el.querySelectorAll<HTMLElement>('[data-cs-stage]')) {
+        const slugs = parseArr(stageEl.dataset.stageSlugs);
+        const done = slugs.filter((s) => readSet.has(s)).length;
+        const countEl = stageEl.querySelector<HTMLElement>('[data-cs-stage-count]');
+        if (countEl) {
+          countEl.textContent = isEn
+            ? `${done} of ${slugs.length}`
+            : `${fmt(done)} از ${fmt(slugs.length)}`;
+        }
+        stageEl.dataset.stageDone = slugs.length > 0 && done >= slugs.length ? 'true' : 'false';
+        const firstStageUnread = slugs.find((s) => !readSet.has(s));
+        const linkEl = stageEl.querySelector<HTMLAnchorElement>('.cs-stage-link');
+        if (linkEl && firstStageUnread) {
+          linkEl.href = noteHref(firstStageUnread);
+        }
+      }
+    };
+
+    sync();
+    window.addEventListener('garden:study-progress', sync);
+    window.addEventListener('storage', (e) => {
+      if (e.key === STUDY_STORAGE_KEY) sync();
+    });
+  }
+
+  initChapterStepper();
+</script>
+
+<style>
+  .chapter-stepper-card {
+    margin: 0 0 1.4rem;
+    padding: 0.9rem 1.05rem;
+    border-radius: var(--radius-panel);
+    border: 1px solid color-mix(in oklch, var(--primary) 22%, var(--border));
+    background: color-mix(in oklch, var(--primary-soft) 24%, var(--surface-subtle));
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .cs-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.55rem 0.9rem;
+  }
+
+  .cs-kicker {
+    display: block;
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--primary-text);
+  }
+
+  .cs-progress-text {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cs-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .cs-continue-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.32rem 0.8rem;
+    border-radius: var(--radius-control);
+    background: var(--primary);
+    color: var(--primary-foreground);
+    text-decoration: none;
+    font-size: 0.79rem;
+    font-weight: 600;
+  }
+
+  .cs-continue-btn:hover {
+    background: var(--primary-hover);
+  }
+
+  .cs-secondary-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    padding: 0.32rem 0.68rem;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--foreground);
+    text-decoration: none;
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+
+  .cs-secondary-btn:hover {
+    background: var(--surface-hover);
+  }
+
+  .cs-stages {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+    gap: 0.45rem;
+  }
+
+  .cs-stage-link {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.48rem 0.65rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--foreground);
+    text-decoration: none;
+    min-width: 0;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .cs-stage-link:hover {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
+
+  .cs-stage-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 9999px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border-strong);
+    color: var(--muted-foreground);
+    font-size: 0.74rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  :global(.cs-check-icon) {
+    display: none;
+  }
+
+  .cs-stage-item[data-stage-done='true'] .cs-stage-num {
+    background: oklch(0.58 0.16 148);
+    border-color: oklch(0.55 0.16 148);
+    color: #fff;
+  }
+
+  .cs-stage-item[data-stage-done='true'] .cs-num-text {
+    display: none;
+  }
+
+  .cs-stage-item[data-stage-done='true'] :global(.cs-check-icon) {
+    display: inline;
+  }
+
+  .cs-stage-body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .cs-stage-title {
+    font-size: 0.77rem;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cs-stage-count {
+    font-size: 0.7rem;
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media print {
+    .chapter-stepper-card {
+      display: none !important;
+    }
+  }
+</style>

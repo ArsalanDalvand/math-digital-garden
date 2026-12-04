@@ -62,54 +62,129 @@ BOOKS_CATALOGUE_META: dict[str, dict[str, Any]] = {
     "foundations-to-topology": {
         "order": 3,
         "lang": "fa",
-        "title": "از منطق و برهان تا توپولوژی متری",
+        "title": "مبانی منطق، برهان و نظریهٔ مجموعه‌ها",
         "edition": "نسخهٔ دوزبانه UMKO 2.0",
         "description": (
-            "دورهٔ خودبسنده و گام‌به‌گام از منطق گزاره‌ای و سوری و استراتژی‌های برهان (وِلمن) "
-            "تا نظریهٔ مجموعه‌ها و شمارایی (هالموس) و میدان اعداد حقیقی و توپولوژی متری "
-            "(فصل‌های ۱ و ۲ رودین)."
+            "پیش‌نیاز جامع و خودبسنده برای آنالیز ریاضی: منطق گزاره‌ای و سوری، "
+            "استراتژی‌های برهان و استقرا (وِلمن) تا نظریهٔ مجموعه‌ها، توابع، "
+            "اصل انتخاب و شمارایی (هالموس)."
         ),
         "entry_label": "نقشهٔ راه دوره",
         "preferred_entry_slug": "overview",
         "highlights": [
             {"label": "نقشهٔ راه دوره", "slug": "overview"},
             {"label": "فصل ۱: منطق گزاره‌ای", "slug": "ch01-sentential-logic-handout"},
+            {"label": "فصل ۳: استراتژی‌های برهان", "slug": "ch03-proof-strategies-handout"},
             {
                 "label": "فصل ۶: ترتیب، اصل انتخاب و شمارایی",
                 "slug": "ch06-order-choice-and-countability-handout",
             },
-            {"label": "فصل ۸: توپولوژی مقدماتی", "slug": "ch08-rudin-basic-topology-handout"},
         ],
     },
     "foundations-to-topology-en": {
         "order": 4,
         "lang": "en",
-        "title": "Foundations to Metric Topology (English)",
+        "title": "Foundations: Logic, Proofs & Set Theory (EN)",
         "edition": "UMKO 2.0 Bilingual Edition",
         "description": (
-            "Self-contained curriculum from sentential & quantificational logic and proof "
-            "strategies (Velleman) through naive set theory and countability (Halmos) to the "
-            "real field and metric topology (Rudin Chapters 1–2)."
+            "Self-contained foundation for analysis: sentential & quantificational logic, "
+            "proof strategies & induction (Velleman) through naive set theory, "
+            "choice & countability (Halmos)."
         ),
         "entry_label": "Course Overview",
         "preferred_entry_slug": "overview--en",
         "highlights": [
             {"label": "Course Overview", "slug": "overview--en"},
             {"label": "Ch 1: Sentential Logic", "slug": "ch01-sentential-logic-handout--en"},
+            {"label": "Ch 3: Proof Strategies", "slug": "ch03-proof-strategies-handout--en"},
             {
                 "label": "Ch 6: Order, Choice & Countability",
                 "slug": "ch06-order-choice-and-countability-handout--en",
             },
+        ],
+    },
+    "baby-rudin": {
+        "order": 5,
+        "lang": "fa",
+        "title": "اصول آنالیز ریاضی (والتر رودین)",
+        "edition": "نسخهٔ کامل دوزبانه + حل ۵۰ تمرین",
+        "description": (
+            "مرجع جایگزین و خودآموز کتاب بیبی‌رودین: پوشش شماره‌به‌شمار قضایا و برهان‌های "
+            "فصل‌های ۱ و ۲، مثال‌های ۲.۲۱، آزمایشگاه‌های تعاملی، خلاصهٔ شب امتحان و آزمون شبیه‌ساز."
+        ),
+        "entry_label": "نقشهٔ راه کل کتاب رودین",
+        "preferred_entry_slug": "rudin-overview",
+        "highlights": [
             {
-                "label": "Ch 8: Basic Topology (Rudin)",
-                "slug": "ch08-rudin-basic-topology-handout--en",
+                "label": "فصل ۱: اعداد حقیقی و مختلط",
+                "slug": "ch07-real-and-euclidean-spaces-handout",
             },
+            {"label": "حل ۲۰ تمرین فصل ۱", "slug": "ch07-rudin-ch1-exercises-hub"},
+            {"label": "فصل ۲: توپولوژی پایه", "slug": "ch08-rudin-basic-topology-handout"},
+            {
+                "label": "خلاصهٔ شب امتحان فصل ۲",
+                "slug": "ch08-exam-cheatsheet-and-counterexamples",
+            },
+            {"label": "آزمون شبیه‌ساز فصل ۲", "slug": "ch08-mock-midterm-exam"},
+            {"label": "حل ۳۰ تمرین فصل ۲", "slug": "ch08-rudin-ch2-exercises-hub"},
+        ],
+    },
+    "baby-rudin-en": {
+        "order": 6,
+        "lang": "en",
+        "title": "Principles of Mathematical Analysis (Walter Rudin)",
+        "edition": "Complete Bilingual Edition + 50 Solved Exercises",
+        "description": (
+            "Self-contained replacement for Baby Rudin: numbered theorems & step-by-step proofs "
+            "for Chapters 1–2, Examples 2.21, interactive labs, exam cheatsheet & mock midterm."
+        ),
+        "entry_label": "Rudin Syllabus Roadmap",
+        "preferred_entry_slug": "rudin-overview--en",
+        "highlights": [
+            {
+                "label": "Ch 1: Real & Complex Fields",
+                "slug": "ch07-real-and-euclidean-spaces-handout--en",
+            },
+            {"label": "Ch 1 Solved Exercises (20)", "slug": "ch07-rudin-ch1-exercises-hub--en"},
+            {"label": "Ch 2: Basic Topology", "slug": "ch08-rudin-basic-topology-handout--en"},
+            {
+                "label": "Ch 2 Exam Cheatsheet",
+                "slug": "ch08-exam-cheatsheet-and-counterexamples--en",
+            },
+            {"label": "Ch 2 Mock Midterm", "slug": "ch08-mock-midterm-exam--en"},
+            {"label": "Ch 2 Solved Exercises (30)", "slug": "ch08-rudin-ch2-exercises-hub--en"},
         ],
     },
 }
 
 _FRONTMATTER_STRIP_RE = re.compile(r"\A---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)")
+_CODE_FENCE_STRIP_RE = re.compile(r"```[\s\S]*?```|~~~[\s\S]*?~~~")
+_CONTAINER_OPEN_RE = re.compile(
+    r"(?m)^:{2,}[a-zA-Z0-9_-]+(?:\[[^\]]*\])?(?:\{[^}]*\})?[ \t]*\r?$"
+)
+_CONTAINER_CLOSE_RE = re.compile(r"(?m)^:{2,}[ \t]*\r?$")
+_INLINE_UMKO_RE = re.compile(
+    r":(?:hyp|goal|step|def|cite|param|cloze|ref|warrant)\[([^\]]+)\](?:\{[^}]*\})?"
+)
+_WIKI_EMBED_RE = re.compile(r"!\[\[[^\]]+\]\]")
+_WIKI_LINK_RE = re.compile(r"\[\[([^\]|]+)\|([^\]]+)\]\]|\[\[([^\]]+)\]\]")
 _WHITESPACE_RE = re.compile(r"\s+")
+_PERSIAN_TO_ASCII_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+_ASCII_TO_PERSIAN_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+
+
+def _digit_variants(query: str) -> list[str]:
+    """Return unique ASCII-digit and Persian-digit query variants for bimodal search."""
+    variants: list[str] = []
+    for candidate in (
+        query,
+        query.translate(_PERSIAN_TO_ASCII_DIGITS),
+        query.translate(_ASCII_TO_PERSIAN_DIGITS),
+    ):
+        clean = candidate.strip()
+        if clean and clean not in variants:
+            variants.append(clean)
+    return variants
 
 
 def _escape_like(value: str) -> str:
@@ -314,19 +389,35 @@ def extract_search_snippet(content: str, query: str, radius: int = 85) -> str:
     raw = content or ""
     source = extract_ipynb_plain_text(raw) if is_ipynb_content(raw) else raw
     stripped = _FRONTMATTER_STRIP_RE.sub("", source)
+    stripped = _CODE_FENCE_STRIP_RE.sub(" ", stripped)
+    stripped = _CONTAINER_OPEN_RE.sub(" ", stripped)
+    stripped = _CONTAINER_CLOSE_RE.sub(" ", stripped)
+    stripped = _WIKI_EMBED_RE.sub(" ", stripped)
+    stripped = _INLINE_UMKO_RE.sub(r"\1", stripped)
+    stripped = _WIKI_LINK_RE.sub(lambda m: m.group(2) or m.group(3) or "", stripped)
     plain = _WHITESPACE_RE.sub(" ", stripped).strip()
     if not plain:
         return ""
     clean_q = query.strip()
     if clean_q:
-        idx = plain.lower().find(clean_q.lower())
+        idx = -1
+        matched_len = len(clean_q)
+        for variant in _digit_variants(clean_q):
+            idx = plain.lower().find(variant.lower())
+            if idx >= 0:
+                matched_len = len(variant)
+                break
         if idx < 0:
-            first_word = next((w for w in clean_q.split() if w), "")
-            if first_word:
-                idx = plain.lower().find(first_word.lower())
+            for variant in _digit_variants(clean_q):
+                first_word = next((w for w in variant.split() if w), "")
+                if first_word:
+                    idx = plain.lower().find(first_word.lower())
+                    if idx >= 0:
+                        matched_len = len(first_word)
+                        break
         if idx >= 0:
             start = max(0, idx - radius)
-            end = min(len(plain), idx + len(clean_q) + radius)
+            end = min(len(plain), idx + matched_len + radius)
             prefix = "…" if start > 0 else ""
             suffix = "…" if end < len(plain) else ""
             return f"{prefix}{plain[start:end].strip()}{suffix}"
@@ -414,16 +505,33 @@ async def search_notes(
     kind: Annotated[str, Query(max_length=64)] = "",
     tag: Annotated[str, Query(max_length=120)] = "",
     track: Annotated[str, Query(max_length=100)] = "",
+    lang: Annotated[str, Query(max_length=16)] = "",
     limit: Annotated[int, Query(ge=1, le=200)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> dict[str, Any]:
     clean_q = q.strip()
+    clean_lang = lang.strip().lower()
     filters = []
 
     if book.strip():
         filters.append(CanonicalNote.book_slug == book.strip())
     if kind.strip():
         filters.append(CanonicalNote.frontmatter["kind"].astext == kind.strip())
+    if clean_lang == "en":
+        filters.append(
+            or_(
+                CanonicalNote.slug.endswith("--en"),
+                CanonicalNote.frontmatter["lang"].astext == "en",
+            )
+        )
+    elif clean_lang == "fa":
+        filters.append(~CanonicalNote.slug.endswith("--en"))
+        filters.append(
+            or_(
+                CanonicalNote.frontmatter["lang"].astext.is_(None),
+                CanonicalNote.frontmatter["lang"].astext != "en",
+            )
+        )
     if tag.strip():
         clean_tag = tag.strip().lstrip("#")
         filters.append(
@@ -436,21 +544,34 @@ async def search_notes(
         filters.append(CanonicalNote.frontmatter["tracks"].contains([track.strip()]))
 
     if clean_q:
-        pattern = f"%{_escape_like(clean_q)}%"
-        ts_query = func.plainto_tsquery("simple", clean_q)
-        trgm_sim = func.similarity(CanonicalNote.title, clean_q)
-        fts_match = CanonicalNote.search_vector.op("@@")(ts_query)
-        text_match = or_(
-            CanonicalNote.title.ilike(pattern, escape="\\"),
-            CanonicalNote.current_content.ilike(pattern, escape="\\"),
-            fts_match,
-            trgm_sim > 0.15,
-        )
-        filters.append(text_match)
+        variants = _digit_variants(clean_q)
+        variant_clauses = []
+        title_hit_clauses = []
+        ts_ranks = []
+        trgm_sims = []
+        for variant in variants:
+            pattern = f"%{_escape_like(variant)}%"
+            ts_query = func.plainto_tsquery("simple", variant)
+            trgm_sim = func.similarity(CanonicalNote.title, variant)
+            fts_match = CanonicalNote.search_vector.op("@@")(ts_query)
+            title_hit = CanonicalNote.title.ilike(pattern, escape="\\")
+            variant_clauses.append(
+                or_(
+                    title_hit,
+                    CanonicalNote.current_content.ilike(pattern, escape="\\"),
+                    fts_match,
+                    trgm_sim > 0.15,
+                )
+            )
+            title_hit_clauses.append(title_hit)
+            ts_ranks.append(func.coalesce(func.ts_rank(CanonicalNote.search_vector, ts_query), 0.0))
+            trgm_sims.append(trgm_sim)
+
+        filters.append(or_(*variant_clauses))
         score_expr = (
-            func.coalesce(func.ts_rank(CanonicalNote.search_vector, ts_query), 0.0)
-            + (trgm_sim * 2.0)
-            + case((CanonicalNote.title.ilike(pattern, escape="\\"), 3.0), else_=0.0)
+            (func.greatest(*ts_ranks) if len(ts_ranks) > 1 else ts_ranks[0])
+            + ((func.greatest(*trgm_sims) if len(trgm_sims) > 1 else trgm_sims[0]) * 2.0)
+            + case((or_(*title_hit_clauses), 3.0), else_=0.0)
         ).label("score")
     else:
         score_expr = literal(0.0).label("score")

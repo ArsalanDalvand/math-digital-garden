@@ -4,7 +4,8 @@ test.describe('UMKO v2.0 bilingual course rendering & interactivity', () => {
   test('homepage shows Persian & English editions and FA<->EN switcher works', async ({ page }) => {
     const res = await page.goto('/');
     expect(res?.status()).toBe(200);
-    await expect(page.locator('main')).toContainText('از منطق و برهان تا توپولوژی متری');
+    await expect(page.locator('main')).toContainText('مبانی منطق، برهان و نظریهٔ مجموعه‌ها');
+    await expect(page.locator('main')).toContainText('اصول آنالیز ریاضی (والتر رودین)');
 
     const ovRes = await page.goto('/notes/overview');
     expect(ovRes?.status()).toBe(200);

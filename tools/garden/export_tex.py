@@ -170,8 +170,14 @@ def _discover_ordered_notes(vault_dir: Path) -> list[tuple[str, list[Path]]]:
             ordered_slugs: list[str] = []
             if ch.get("handout"):
                 ordered_slugs.append(str(ch["handout"]))
+            for grp in ch.get("groups") or []:
+                if isinstance(grp, dict):
+                    for atom_slug in grp.get("atoms") or []:
+                        ordered_slugs.append(str(atom_slug))
             for atom_slug in ch.get("atoms") or []:
-                ordered_slugs.append(str(atom_slug))
+                s_atom = str(atom_slug)
+                if s_atom not in ordered_slugs:
+                    ordered_slugs.append(s_atom)
             if ch.get("cheatsheet"):
                 ordered_slugs.append(str(ch["cheatsheet"]))
 

@@ -1,14 +1,20 @@
 ---
 import type { IndexedNote } from '../lib/markdown.mjs';
 import { noteHref } from '../lib/markdown.mjs';
+import { detectNoteLang, localizedNoteTitle } from '../lib/pipeline/wikilink-utils.mjs';
 import { UMKO_KINDS, UMKO_RELATION_PLANES, UMKO_RELATIONS } from '../lib/umko.mjs';
 
 interface Props {
   note: IndexedNote;
   bySlug: Map<string, IndexedNote>;
+  noteLang?: 'fa' | 'en';
+  noteDir?: 'rtl' | 'ltr';
 }
 
-const { note, bySlug } = Astro.props;
+const { note, bySlug, noteLang, noteDir } = Astro.props;
+const lang: 'fa' | 'en' = noteLang ?? detectNoteLang(note);
+const isEn = lang === 'en';
+const dir: 'rtl' | 'ltr' = noteDir ?? (isEn ? 'ltr' : 'rtl');
 
 type RelationEntry = {
   key: string;
@@ -17,7 +23,40 @@ type RelationEntry = {
   nodes: Array<{ slug: string; title: string; kindLabel: string; kindColor: string }>;
 };
 
-const kinds = UMKO_KINDS as Record<string, { label: string; color: string }>;
+const EN_RELATION_LABELS: Record<string, { forward: string; reverse: string }> = {
+  rel_requires: { forward: 'Prerequisites', reverse: 'Prerequisite for' },
+  rel_proves: { forward: 'Proves', reverse: 'Proved by' },
+  rel_depends_sig: { forward: 'Statement Concepts', reverse: 'Used in Statement of' },
+  rel_depends_def: { forward: 'Definition Concepts', reverse: 'Used in Definition of' },
+  rel_depends_proof: { forward: 'Proof Dependencies', reverse: 'Used in Proof of' },
+  rel_solves: { forward: 'Solves Problem', reverse: 'Solved by' },
+  rel_uses_technique: { forward: 'Solution Techniques', reverse: 'Used in Solutions' },
+  rel_matches_archetype: { forward: 'Problem Archetype', reverse: 'Problems of Type' },
+  rel_isomorphic_variant: { forward: 'Isomorphic Variants', reverse: 'Isomorphic Variants' },
+  rel_applies_theorem: { forward: 'Applied Theorems', reverse: 'Applied in Problems' },
+  rel_triggers_pitfall: { forward: 'Related Pitfalls', reverse: 'Triggered by' },
+  rel_illustrates: { forward: 'Illustrates', reverse: 'Examples' },
+  rel_refutes: { forward: 'Counterexample for', reverse: 'Refuted by' },
+  rel_visualizes: { forward: 'Visualizes', reverse: 'Interactive Visual Labs' },
+  rel_generalizes: { forward: 'Generalizes', reverse: 'Special Case of' },
+  rel_specializes: { forward: 'Specializes', reverse: 'Generalized to' },
+  rel_extends: { forward: 'Extends Structure', reverse: 'Extended by' },
+  rel_has_field: { forward: 'Components & Operations', reverse: 'Component of' },
+  rel_has_trait: { forward: 'Verified Properties', reverse: 'Holds for' },
+  rel_implies: { forward: 'Implies', reverse: 'Implied by' },
+  rel_contrasts_with: { forward: 'Contrasts With', reverse: 'Contrasts With' },
+  rel_scaffolds: { forward: 'Hint Ladder for', reverse: 'Scaffolded by' },
+  rel_imports_theory: { forward: 'Imports Theory', reverse: 'Imported by' },
+  rel_role_in: { forward: 'Role in', reverse: 'Has Role' },
+  rel_dual_of: { forward: 'Dual of', reverse: 'Dual of' },
+  rel_correlates: { forward: 'Correlates With', reverse: 'Correlates With' },
+  rel_is_part_of: { forward: 'Part of', reverse: 'Contains' },
+  rel_witness_for: { forward: 'Computational Witness for', reverse: 'Verified by Kernel' },
+  rel_annotates: { forward: 'Annotates', reverse: 'Remarks & Notes' },
+  rel_derived_from: { forward: 'Derived From', reverse: 'Source for' },
+};
+
+const kinds = UMKO_KINDS as Record<string, { label: string; en?: string; color: string }>;
 const planes = UMKO_RELATION_PLANES as Record<string, { label: string; light: string }>;
 const relations = UMKO_RELATIONS as Record<
   string,
@@ -34,8 +73,8 @@ const resolveNodes = (slugs: string[]) =>
       const k = n.kind ? kinds[n.kind] : undefined;
       return {
         slug: n.slug,
-        title: n.title_fa || n.title,
-        kindLabel: k?.label ?? '',
+        title: localizedNoteTitle(n, lang),
+        kindLabel: k ? (isEn ? k.en || n.kind || '' : k.label) : '',
         kindColor: k?.color ?? 'var(--primary)',
       };
     });
@@ -46,7 +85,8 @@ for (const [relKey, slugs] of Object.entries(note.resolvedRelations || {})) {
   const nodes = resolveNodes(slugs);
   if (!nodes.length) continue;
   const planeColor = (def.plane && planes[def.plane]?.light) || 'var(--primary)';
-  entries.push({ key: `fwd-${relKey}`, label: def.forward, planeColor, nodes });
+  const label = isEn ? EN_RELATION_LABELS[relKey]?.forward || def.forward : def.forward;
+  entries.push({ key: `fwd-${relKey}`, label, planeColor, nodes });
 }
 
 for (const [relKey, slugs] of Object.entries(note.reverseRelations || {})) {
@@ -55,13 +95,21 @@ for (const [relKey, slugs] of Object.entries(note.reverseRelations || {})) {
   const nodes = resolveNodes(slugs);
   if (!nodes.length) continue;
   const planeColor = (def.plane && planes[def.plane]?.light) || 'var(--primary)';
-  entries.push({ key: `rev-${relKey}`, label: def.reverse, planeColor, nodes });
+  const label = isEn ? EN_RELATION_LABELS[relKey]?.reverse || def.reverse : def.reverse;
+  entries.push({ key: `rev-${relKey}`, label, planeColor, nodes });
 }
 ---
 
 {entries.length > 0 && (
-  <section class="semantic-connections" aria-label="روابط معنایی یادداشت">
-    <h2 class="semantic-connections-title">روابط علمی این یادداشت</h2>
+  <section
+    class="semantic-connections"
+    dir={dir}
+    lang={lang}
+    aria-label={isEn ? 'Related Concepts & Proof Network' : 'روابط علمی این یادداشت'}
+  >
+    <h2 class="semantic-connections-title">
+      {isEn ? 'Related Concepts & Proof Network' : 'روابط علمی این یادداشت'}
+    </h2>
     <div class="semantic-groups">
       {entries.map((entry) => (
         <div class="semantic-group" style={`--plane-color: ${entry.planeColor}`}>
@@ -72,7 +120,12 @@ for (const [relKey, slugs] of Object.entries(note.reverseRelations || {})) {
           <ul class="semantic-node-list">
             {entry.nodes.map((node) => (
               <li>
-                <a class="semantic-node-link" href={noteHref(node.slug)} data-note-preview={node.slug}>
+                <a
+                  class="semantic-node-link"
+                  href={noteHref(node.slug)}
+                  data-note-preview={node.slug}
+                  data-study-link-slug={node.slug}
+                >
                   {node.kindLabel && (
                     <span class="semantic-kind-pill" style={`--kind-color: ${node.kindColor}`}>
                       <span class="semantic-kind-dot" aria-hidden="true"></span>
@@ -80,6 +133,7 @@ for (const [relKey, slugs] of Object.entries(note.reverseRelations || {})) {
                     </span>
                   )}
                   <span class="semantic-node-name">{node.title}</span>
+                  <span class="study-link-status" aria-hidden="true"></span>
                 </a>
               </li>
             ))}
@@ -194,5 +248,36 @@ for (const [relKey, slugs] of Object.entries(note.reverseRelations || {})) {
     height: 5px;
     border-radius: 50%;
     background: var(--kind-color);
+  }
+
+  .study-link-status {
+    margin-inline-start: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+
+  .semantic-node-link[data-study-read='true'] .study-link-status::before {
+    content: '✓';
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.15rem;
+    height: 1.15rem;
+    border-radius: 9999px;
+    background: color-mix(in oklch, oklch(0.62 0.16 148) 18%, var(--surface));
+    color: oklch(0.45 0.16 148);
+  }
+
+  :global([data-theme='dark']) .semantic-node-link[data-study-read='true'] .study-link-status::before {
+    color: oklch(0.78 0.14 148);
+  }
+
+  .semantic-node-link[data-study-bookmarked='true'] .study-link-status::after {
+    content: '★';
+    color: oklch(0.68 0.15 78);
+    font-size: 0.75rem;
   }
 </style>

@@ -603,10 +603,47 @@ test('Bilingual UMKO v2.0 SSR reader renders locale switcher, dir/lang, locale-a
   assert.equal(treeRes.status, 200);
   const tree = await treeRes.json();
   const labels = tree.map((b) => b.label);
-  assert.ok(labels.includes('از منطق و برهان تا توپولوژی متری'));
-  assert.ok(labels.includes('Foundations to Metric Topology (EN)'));
-  const faBook = tree.find((b) => b.label === 'از منطق و برهان تا توپولوژی متری');
-  const enBook = tree.find((b) => b.label === 'Foundations to Metric Topology (EN)');
+  assert.ok(labels.includes('مبانی منطق، برهان و نظریهٔ مجموعه‌ها'));
+  assert.ok(labels.includes('Foundations: Logic, Proofs & Set Theory (EN)'));
+  const faBook = tree.find((b) => b.label === 'مبانی منطق، برهان و نظریهٔ مجموعه‌ها');
+  const enBook = tree.find((b) => b.label === 'Foundations: Logic, Proofs & Set Theory (EN)');
   assert.equal(faBook.items[0].label, 'فصل ۸ توپولوژی مقدماتی');
   assert.equal(enBook.items[0].label, 'Ch 8: Basic Topology');
+});
+
+test('POST /api/preview with x-preview-blocks renders UMKO v2.0 containers cleanly', async () => {
+  globalThis.fetch = async (url) => {
+    const s = String(url);
+    if (s.endsWith('/api/auth/me')) return Response.json({ id: 'u1', email: 'a@b.c' });
+    if (s.endsWith('/api/catalogue/meta')) return Response.json([]);
+    if (s.includes('?')) return Response.json([]);
+    return new Response(null, { status: 404 });
+  };
+  const sampleMd = [
+    ':::pitfall[برداشت نادرست]{#pitfall}',
+    'متن توضیحی.',
+    ':::',
+    '',
+    ':::quick-check[آیا درست است؟]{answer="true"}',
+    'بله.',
+    ':::',
+  ].join('\n');
+  const res = await app.render(
+    new Request('http://127.0.0.1:4321/api/preview', {
+      method: 'POST',
+      headers: {
+        Origin: 'http://127.0.0.1:4321',
+        'X-Requested-With': 'MathGarden',
+        'Content-Type': 'text/markdown',
+        'x-preview-blocks': '1',
+      },
+      body: sampleMd,
+    }),
+  );
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.blocks.length, 2);
+  assert.match(data.blocks[0].html, /umko-box/);
+  assert.doesNotMatch(data.blocks[0].html, /href="#pitfall"/);
+  assert.match(data.blocks[1].html, /umko-quick-check/);
 });
