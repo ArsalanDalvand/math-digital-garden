@@ -13,7 +13,12 @@ import {
   Redo2,
   Calculator,
   Columns2,
-  MessageSquareQuote
+  MessageSquareQuote,
+  FileCode2,
+  Plus,
+  Trash2,
+  AlignRight,
+  Grid2x2
 } from 'lucide-react';
 ---
 <div data-editor-toolbar class="markdown-toolbar-host" hidden>
@@ -103,6 +108,17 @@ import {
     <div class="toolbar-group">
       <button
         type="button"
+        data-toolbar-source-mode
+        class="toolbar-split-btn"
+        aria-pressed="false"
+        aria-label="تغییر بین نمایش درون‌خطی و متن خام"
+        title="تغییر بین پیش‌نمایش درون‌خطی و متن خام تمیز"
+      >
+        <FileCode2 size={14} strokeWidth={2.2} />
+        <span>متن خام</span>
+      </button>
+      <button
+        type="button"
         data-toolbar-split
         class="toolbar-split-btn"
         aria-pressed="false"
@@ -113,6 +129,28 @@ import {
         <span>پیش‌نمایش زنده</span>
       </button>
     </div>
+  </div>
+  <div class="toolbar-table-bar" data-toolbar-table-bar hidden role="group" aria-label="ابزارهای جدول">
+    <span class="toolbar-table-label">جدول:</span>
+    <button type="button" data-table-visual-open title="ویرایش جدول در نمای بصری">
+      <Grid2x2 size={13} /> <span>ویرایش بصری</span>
+    </button>
+    <button type="button" data-table-cmd="row-add" title="افزودن سطر پایین (Ctrl+Enter)">
+      <Plus size={13} /> <span>سطر جدید</span>
+    </button>
+    <button type="button" data-table-cmd="col-add" title="افزودن ستون">
+      <Plus size={13} /> <span>ستون جدید</span>
+    </button>
+    <button type="button" data-table-cmd="row-del" title="حذف سطر فعلی">
+      <Trash2 size={13} /> <span>حذف سطر</span>
+    </button>
+    <button type="button" data-table-cmd="col-del" title="حذف ستون فعلی">
+      <Trash2 size={13} /> <span>حذف ستون</span>
+    </button>
+    <button type="button" data-table-cmd="format" title="مرتب‌سازی ستون‌های جدول">
+      <AlignRight size={13} /> <span>مرتب‌سازی</span>
+    </button>
+    <span class="toolbar-table-hint" dir="ltr">Tab / Shift+Tab</span>
   </div>
   <p data-toolbar-status role="status" class="toolbar-status"></p>
   <dialog data-toolbar-link aria-labelledby="toolbar-link-title">
@@ -127,6 +165,21 @@ import {
         <button type="button" data-toolbar-link-cancel>انصراف</button>
       </div>
     </form>
+  </dialog>
+  <dialog data-toolbar-table-dialog class="visual-table-dialog" aria-labelledby="visual-table-title">
+    <div class="visual-table-header">
+      <h2 id="visual-table-title">ویرایش بصری جدول</h2>
+      <div class="visual-table-tools">
+        <button type="button" data-visual-row-add>+ سطر</button>
+        <button type="button" data-visual-col-add>+ ستون</button>
+      </div>
+    </div>
+    <div class="visual-table-scroll" data-visual-table-grid></div>
+    <p class="visual-table-note">فرمول‌های LaTeX (مانند <code>$x \in A$</code>) بدون هیچ تغییری در خروجی Markdown حفظ می‌شوند.</p>
+    <div class="garden-row visual-table-footer">
+      <button type="button" data-visual-apply class="garden-button-primary">اعمال در یادداشت</button>
+      <button type="button" data-visual-cancel>انصراف</button>
+    </div>
   </dialog>
 </div>
 
@@ -185,10 +238,10 @@ import {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-inline-size: 28px;
+  min-inline-size: 27px;
   min-block-size: 30px;
   height: 30px;
-  padding: 0 4px;
+  padding: 0 3px;
   cursor: pointer;
 }
 .markdown-toolbar button:hover {
@@ -211,16 +264,21 @@ import {
 .markdown-toolbar select {
   min-block-size: 30px;
   height: 30px;
-  padding: 0 8px 0 20px;
+  padding: 0 8px 0 22px;
   max-inline-size: 6.8rem;
-  background: var(--surface-subtle);
+  background-color: var(--surface-subtle);
   border-color: var(--border);
   font-family: var(--font-reading);
   cursor: pointer;
+  -webkit-appearance: none;
+  -moz-appearance: none;
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
-  background-position: left 5px center;
+  background-position: left 6px center;
+}
+.markdown-toolbar select::-ms-expand {
+  display: none;
 }
 .markdown-toolbar select:hover {
   background-color: var(--surface-hover);
@@ -273,6 +331,66 @@ import {
   block-size: 18px;
   margin-inline: 2px;
   background: var(--border);
+}
+
+/* Table Contextual Bar */
+.toolbar-table-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-size: 12px;
+}
+.toolbar-table-bar[hidden] {
+  display: none !important;
+}
+.toolbar-table-label {
+  font-weight: 700;
+  color: var(--foreground);
+  margin-inline-end: 4px;
+}
+.toolbar-table-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.toolbar-table-bar button:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+.toolbar-table-hint {
+  margin-inline-start: auto;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--muted-foreground);
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .markdown-toolbar button {
+    min-inline-size: 34px;
+    min-block-size: 36px;
+    height: 36px;
+  }
+  .markdown-toolbar select {
+    min-block-size: 36px;
+    height: 36px;
+  }
+  .toolbar-table-bar button {
+    min-height: 34px;
+  }
 }
 
 /* Status message */
@@ -331,6 +449,165 @@ import {
 }
 [data-link-error]:empty {
   display: none;
+}
+
+/* Visual Table Editor Dialog */
+.visual-table-dialog {
+  inline-size: min(56rem, calc(100vw - 2rem));
+  max-block-size: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: var(--space-5, 1.25rem);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 24px 48px oklch(0 0 0 / 0.38);
+}
+.visual-table-dialog::backdrop {
+  background: oklch(0 0 0 / 0.55);
+  backdrop-filter: blur(4px);
+}
+.visual-table-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.visual-table-header h2 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 0;
+}
+.visual-table-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.visual-table-tools button {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.visual-table-tools button:hover {
+  background: var(--surface-hover);
+}
+.visual-table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  margin-bottom: 10px;
+}
+.visual-table-note {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.visual-table-note code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.visual-table-footer {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.visual-table-footer button {
+  min-height: 34px;
+  padding: 6px 14px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+:global(.visual-table-grid) {
+  width: 100%;
+  border-collapse: collapse;
+  direction: rtl;
+}
+:global(.visual-table-grid th),
+:global(.visual-table-grid td) {
+  border: 1px solid var(--border);
+  padding: 6px;
+  min-width: 120px;
+  vertical-align: middle;
+}
+:global(.visual-table-grid .visual-table-col-ctrl) {
+  background: var(--surface-subtle);
+}
+:global(.visual-table-col-head) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+:global(.visual-table-col-head select) {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 11.5px;
+}
+:global(.visual-table-del-btn) {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+:global(.visual-table-del-btn:hover:not(:disabled)) {
+  color: var(--destructive);
+  border-color: var(--destructive);
+}
+:global(.visual-table-del-btn:disabled) {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+:global(.visual-table-grid .visual-table-row-action) {
+  width: 40px;
+  min-width: 40px;
+  text-align: center;
+  background: var(--surface-subtle);
+}
+:global(.visual-table-grid .visual-table-header-row input) {
+  font-weight: 700;
+  background: color-mix(in oklch, var(--primary-soft) 45%, var(--surface));
+}
+:global(.visual-table-grid input) {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--foreground);
+  font-family: var(--font-reading);
+  font-size: 13.5px;
+}
+:global(.visual-table-grid input:focus) {
+  outline: none;
+  border-color: var(--primary);
+  background: var(--background);
 }
 
 @media print {

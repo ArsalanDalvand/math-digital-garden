@@ -14,6 +14,7 @@ import Connections from '../../components/Connections.astro';
 import NoteGraph from '../../components/NoteGraph.astro';
 import InlinePreviews from '../../components/InlinePreviews.astro';
 import NoteProperties from '../../components/NoteProperties.astro';
+import ForwardImpactStrip from '../../components/ForwardImpactStrip.astro';
 import SemanticConnections from '../../components/SemanticConnections.astro';
 import NotePager from '../../components/NotePager.astro';
 import RoadmapDashboard from '../../components/RoadmapDashboard.astro';
@@ -114,6 +115,13 @@ const chapterGuideData =
     : null;
 const isMockExamNote = Boolean(current?.slug.includes('mock-midterm'));
 const isCheatsheetNote = Boolean(current?.slug.includes('cheatsheet'));
+const showForwardImpact = Boolean(
+  current &&
+    !isMockExamNote &&
+    !isCheatsheetNote &&
+    current.kind !== 'roadmap' &&
+    current.subtype !== 'chapter_guide',
+);
 const showExerciseHubBar = Boolean(
   current?.subtype === 'problem_set' && !isMockExamNote,
 );
@@ -133,6 +141,18 @@ const readingContext = current
       nextTitle: neighbors?.next?.title || '',
     }
   : null;
+const breadcrumb = readingContext
+  ? {
+      bookLabel: readingContext.bookLabel,
+      bookHref: readingContext.bookEntrySlug
+        ? `/notes/${encodeURIComponent(readingContext.bookEntrySlug)}`
+        : '',
+      chapterLabel: readingContext.chapterLabel,
+      chapterHref: readingContext.chapterEntrySlug
+        ? `/notes/${encodeURIComponent(readingContext.chapterEntrySlug)}`
+        : '',
+    }
+  : undefined;
 const showConnectionsWrapper = Boolean(
   current && (extraOutgoing.length > 0 || current.backlinks.length > 0),
 );
@@ -143,8 +163,10 @@ const showConnectionsWrapper = Boolean(
   hidePageHeading={Boolean(current?.hasLeadingH1)}
   noteLang={noteLang}
   noteDir={noteDir}
+  breadcrumb={breadcrumb}
 >
   {message ? <p role="status">{message}</p> : <>{current && <NoteProperties note={current} bySlug={bySlug} statusText={statusLabel} noteLang={noteLang} noteDir={noteDir} peerSlug={peerSlug} readingContext={readingContext} readingMinutes={readingMinutes} />}
+    {current && showForwardImpact && <ForwardImpactStrip note={current} bySlug={bySlug} noteLang={noteLang} noteDir={noteDir} />}
     {roadmapData && roadmapData.chapters.length > 0 && current && <RoadmapDashboard roadmap={roadmapData} bookSlug={current.book_slug || ''} noteLang={noteLang} noteDir={noteDir} />}
     {chapterGuideData && chapterGuideData.allSlugs.length > 0 && <ChapterStepper guide={chapterGuideData} noteLang={noteLang} noteDir={noteDir} />}
     {showExerciseHubBar && <ExerciseHubBar noteLang={noteLang} noteDir={noteDir} />}

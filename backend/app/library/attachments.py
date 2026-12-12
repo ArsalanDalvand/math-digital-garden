@@ -14,6 +14,7 @@ from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from backend.app.config import settings
+from backend.app.ggb_archive import sanitize_ggb_archive
 from backend.app.library.common import owned, validate_safe_name
 from backend.app.library.sharing import public_item
 from backend.app.library_models import LibraryAttachment
@@ -71,6 +72,11 @@ async def upload(item_id: UUID, body: Attachment, db: DB, user: Me, _: Writes):
         raise HTTPException(422, "Invalid base64") from None
     if not data or len(data) > 5_000_000:
         raise HTTPException(413, "Attachment must be between 1 byte and 5 MB")
+    if body.filename.lower().endswith(".ggb"):
+        try:
+            data = sanitize_ggb_archive(data)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
 
     storage_key: str | None = None
     stored_data: bytes | None = data

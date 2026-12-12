@@ -1,3 +1,4 @@
+import type { FrontierStatus } from './frontier.ts';
 import { getKindVisual, KNOWLEDGE_SCHEMA, LEGEND_ITEMS, normalizeKind } from './schema.ts';
 import type { ColorByMode, ColorLegendItem, GraphNode, MasteryMap } from './types.ts';
 
@@ -16,6 +17,12 @@ const MASTERY_COLORS: Record<string, { light: string; dark: string; label: strin
   learning: { light: '#2563eb', dark: '#60a5fa', label: 'در حال مطالعه' },
   review: { light: '#d97706', dark: '#fbbf24', label: 'نیاز به مرور' },
   unseen: { light: '#64748b', dark: '#94a3b8', label: 'نخوانده' },
+};
+
+const FRONTIER_COLORS: Record<FrontierStatus, { light: string; dark: string; label: string }> = {
+  completed: { light: '#16a34a', dark: '#4ade80', label: 'خوانده‌شده' },
+  ready: { light: '#d97706', dark: '#fbbf24', label: 'مرز یادگیری (آماده)' },
+  locked: { light: '#94a3b8', dark: '#475569', label: 'پیش‌نیاز باقی‌مانده' },
 };
 
 const CHAPTER_PALETTE: Array<{ light: string; dark: string }> = [
@@ -93,13 +100,14 @@ export function buildChapterIndexMap(
   return map;
 }
 
-/** Resolves a node's fill color under the active Color-By lens (`kind` | `level` | `chapter` | `mastery`). */
+/** Resolves a node's fill color under the active Color-By lens (`kind` | `level` | `chapter` | `mastery` | `frontier`). */
 export function resolveNodeColor(
   node: Pick<GraphNode, 'id' | 'lightColor' | 'darkColor' | 'level' | 'bookSlug' | 'chapterSlug'>,
   mode: ColorByMode,
   isDark: boolean,
   chapterIndexMap?: Map<string, number>,
   masteryMap?: MasteryMap,
+  frontierMap?: Record<string, FrontierStatus>,
 ): string {
   if (mode === 'level') {
     const entry = LEVEL_COLORS[node.level] || LEVEL_UNKNOWN;
@@ -109,6 +117,12 @@ export function resolveNodeColor(
   if (mode === 'mastery') {
     const status = masteryMap?.[node.id] || 'unseen';
     const entry = MASTERY_COLORS[status] || MASTERY_COLORS.unseen;
+    return isDark ? entry.dark : entry.light;
+  }
+
+  if (mode === 'frontier') {
+    const status = frontierMap?.[node.id] || 'ready';
+    const entry = FRONTIER_COLORS[status] || FRONTIER_COLORS.ready;
     return isDark ? entry.dark : entry.light;
   }
 
@@ -134,6 +148,7 @@ export function getColorLensLegend(
   mode: ColorByMode,
   isDark: boolean,
   masteryMap?: MasteryMap,
+  frontierMap?: Record<string, FrontierStatus>,
 ): ColorLegendItem[] {
   const realNodes = nodes.filter((n) => !n.isOverflowCluster);
 
@@ -173,6 +188,24 @@ export function getColorLensLegend(
     }
     return (['mastered', 'learning', 'review', 'unseen'] as const).map((status) => {
       const palette = MASTERY_COLORS[status];
+      return {
+        id: status,
+        label: palette.label,
+        color: isDark ? palette.dark : palette.light,
+        shape: 'circle',
+        count: counts.get(status) || 0,
+      };
+    });
+  }
+
+  if (mode === 'frontier') {
+    const counts = new Map<FrontierStatus, number>();
+    for (const n of realNodes) {
+      const st = frontierMap?.[n.id] || 'ready';
+      counts.set(st, (counts.get(st) || 0) + 1);
+    }
+    return (['completed', 'ready', 'locked'] as const).map((status) => {
+      const palette = FRONTIER_COLORS[status];
       return {
         id: status,
         label: palette.label,

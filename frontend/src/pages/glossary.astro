@@ -1,0 +1,343 @@
+---
+import Reader from '../layouts/Reader.astro';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { type GlossaryEntry, searchGlossaryEntries } from '../lib/glossary-search';
+
+export const prerender = false;
+
+interface GlossaryPayload {
+  entries: GlossaryEntry[];
+  per_letter_counts?: Record<string, number>;
+}
+
+const initialQ = (Astro.url.searchParams.get('q') ?? '').trim();
+const initialLetter = (Astro.url.searchParams.get('letter') ?? '').trim().toLowerCase();
+
+let entries: GlossaryEntry[] = [];
+let perLetterCounts: Record<string, number> = {};
+
+const candidatePaths = [
+  resolve(process.cwd(), 'frontend/src/data/ims-glossary.json'),
+  resolve(process.cwd(), 'src/data/ims-glossary.json'),
+  new URL('../data/ims-glossary.json', import.meta.url).pathname,
+];
+for (const path of candidatePaths) {
+  try {
+    const raw = await readFile(path, 'utf8');
+    const parsed = JSON.parse(raw) as GlossaryPayload;
+    if (Array.isArray(parsed.entries)) {
+      entries = parsed.entries;
+      perLetterCounts = parsed.per_letter_counts ?? {};
+      break;
+    }
+  } catch {}
+}
+
+const initialRes = searchGlossaryEntries(entries, {
+  q: initialQ,
+  letter: initialLetter,
+  limit: 40,
+  offset: 0,
+});
+
+const LETTERS = 'abcdefghijklmnopqrstuvwxyz'.split('');
+---
+
+<Reader title="واژه‌نامهٔ رسمی انجمن ریاضی ایران" hidePageHeading={false}>
+  <section class="glossary-page" dir="rtl" lang="fa" data-glossary-page>
+    <p class="glossary-subtitle">
+      جست‌وجوی دوزبانه در بیش از {entries.length.toLocaleString('fa-IR')} اصطلاح تخصصی ریاضیات با معادل‌های مصوب انجمن ریاضی ایران.
+    </p>
+
+    <form class="glossary-controls" data-glossary-form action="/glossary" method="get">
+      <input
+        type="search"
+        name="q"
+        value={initialQ}
+        data-glossary-search
+        placeholder="جست‌وجو به فارسی یا انگلیسی (مثلاً compact، کران‌دار، Hahn-Banach)..."
+        aria-label="جست‌وجو در واژه‌نامه"
+        class="glossary-search-input"
+      />
+      <button type="submit" class="glossary-submit-btn">جست‌وجو</button>
+    </form>
+
+    <nav class="glossary-letters" data-glossary-letters aria-label="فیلتر الفبای لاتین">
+      <button
+        type="button"
+        class="glossary-letter-btn"
+        data-letter=""
+        aria-pressed={initialLetter === '' ? 'true' : 'false'}
+      >
+        همه
+      </button>
+      {LETTERS.map((ch) => (
+        <button
+          type="button"
+          class="glossary-letter-btn"
+          data-letter={ch}
+          aria-pressed={initialLetter === ch ? 'true' : 'false'}
+          dir="ltr"
+          title={perLetterCounts[ch] ? `${perLetterCounts[ch]} terms` : ch.toUpperCase()}
+        >
+          {ch.toUpperCase()}
+        </button>
+      ))}
+    </nav>
+
+    <p class="glossary-status" data-glossary-status role="status" aria-live="polite">
+      {initialRes.total.toLocaleString('fa-IR')} مدخل یافت شد.
+    </p>
+
+    <div class="glossary-table-wrap">
+      <table class="glossary-table" data-glossary-results>
+        <thead>
+          <tr>
+            <th dir="ltr">English Term</th>
+            <th>معادل رسمی انجمن ریاضی ایران</th>
+            <th>فرهنگنامه / معادل پیشنهادی</th>
+          </tr>
+        </thead>
+        <tbody data-glossary-tbody>
+          {initialRes.items.map((item) => (
+            <tr>
+              <td dir="ltr" class="glossary-en-cell">{item.en}</td>
+              <td>{item.ims_fa || '—'}</td>
+              <td class="glossary-alt-cell">
+                {[item.encyclopedia_fa, item.member_suggested_fa].filter(Boolean).join(' · ') || '—'}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</Reader>
+
+<script>
+  const pageEl = document.querySelector<HTMLElement>('[data-glossary-page]');
+  if (pageEl) {
+    const form = pageEl.querySelector<HTMLFormElement>('[data-glossary-form]');
+    const input = pageEl.querySelector<HTMLInputElement>('[data-glossary-search]');
+    const tbody = pageEl.querySelector<HTMLTableSectionElement>('[data-glossary-tbody]');
+    const status = pageEl.querySelector<HTMLElement>('[data-glossary-status]');
+    const letterBtns = Array.from(
+      pageEl.querySelectorAll<HTMLButtonElement>('.glossary-letter-btn'),
+    );
+
+    let activeLetter =
+      letterBtns.find((b) => b.getAttribute('aria-pressed') === 'true')?.dataset.letter || '';
+    let controller: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const renderRows = (
+      items: Array<{
+        en: string;
+        ims_fa: string;
+        encyclopedia_fa: string;
+        member_suggested_fa: string;
+      }>,
+      total: number,
+    ) => {
+      if (!tbody || !status) return;
+      status.textContent = `${total.toLocaleString('fa-IR')} مدخل یافت شد.`;
+      tbody.replaceChildren();
+      if (items.length === 0) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 3;
+        td.className = 'glossary-empty-cell';
+        td.textContent = 'موردی با این عبارت یا حرف یافت نشد.';
+        tr.append(td);
+        tbody.append(tr);
+        return;
+      }
+      for (const item of items) {
+        const tr = document.createElement('tr');
+        const tdEn = document.createElement('td');
+        tdEn.dir = 'ltr';
+        tdEn.className = 'glossary-en-cell';
+        tdEn.textContent = item.en;
+
+        const tdFa = document.createElement('td');
+        tdFa.textContent = item.ims_fa || '—';
+
+        const tdAlt = document.createElement('td');
+        tdAlt.className = 'glossary-alt-cell';
+        tdAlt.textContent =
+          [item.encyclopedia_fa, item.member_suggested_fa].filter(Boolean).join(' · ') || '—';
+
+        tr.append(tdEn, tdFa, tdAlt);
+        tbody.append(tr);
+      }
+    };
+
+    const runQuery = async () => {
+      const q = (input?.value || '').trim();
+      const params = new URLSearchParams();
+      if (q) params.set('q', q);
+      if (activeLetter) params.set('letter', activeLetter);
+
+      const urlParams = params.toString();
+      const targetUrl = `/glossary${urlParams ? `?${urlParams}` : ''}`;
+      window.history.replaceState(null, '', targetUrl);
+
+      params.set('limit', '40');
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const res = await fetch(`/api/glossary.json?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          total: number;
+          items: Array<{
+            en: string;
+            ims_fa: string;
+            encyclopedia_fa: string;
+            member_suggested_fa: string;
+          }>;
+        };
+        renderRows(data.items || [], data.total || 0);
+      } catch {}
+    };
+
+    form?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      clearTimeout(timer);
+      void runQuery();
+    });
+
+    input?.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void runQuery(), 180);
+    });
+
+    for (const btn of letterBtns) {
+      btn.addEventListener('click', () => {
+        activeLetter = btn.dataset.letter || '';
+        for (const b of letterBtns) {
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        }
+        clearTimeout(timer);
+        void runQuery();
+      });
+    }
+  }
+</script>
+
+<style>
+  .glossary-page {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+
+  .glossary-subtitle {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 0.92rem;
+  }
+
+  .glossary-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .glossary-search-input {
+    flex: 1 1 260px;
+    padding: 0.55rem 0.85rem;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--foreground);
+    font-family: inherit;
+    font-size: 0.92rem;
+  }
+
+  .glossary-submit-btn {
+    padding: 0.55rem 1.05rem;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--primary);
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-family: inherit;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .glossary-letters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.28rem;
+  }
+
+  .glossary-letter-btn {
+    padding: 0.22rem 0.52rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted-foreground);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .glossary-letter-btn[aria-pressed='true'] {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary-text);
+  }
+
+  .glossary-status {
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--muted-foreground);
+  }
+
+  .glossary-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+  }
+
+  .glossary-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.88rem;
+  }
+
+  .glossary-table th,
+  .glossary-table td {
+    padding: 0.58rem 0.8rem;
+    border-bottom: 1px solid var(--border);
+    text-align: start;
+  }
+
+  .glossary-table th {
+    background: var(--surface-subtle);
+    font-weight: 700;
+    color: var(--foreground);
+  }
+
+  .glossary-en-cell {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.84rem;
+    color: var(--primary-text);
+  }
+
+  .glossary-alt-cell {
+    color: var(--muted-foreground);
+  }
+
+  .glossary-empty-cell {
+    text-align: center !important;
+    padding: 1.5rem !important;
+    color: var(--muted-foreground);
+  }
+</style>

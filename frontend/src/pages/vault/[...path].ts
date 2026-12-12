@@ -96,9 +96,22 @@ function serveVaultAsset(request: Request, rawPath: string, headOnly: boolean): 
   const headers = new Headers({
     'Content-Type': contentType,
     ETag: etag,
-    'Cache-Control': 'public, max-age=86400',
+    'Cache-Control': ext === '.ggb' ? 'public, max-age=604800, stale-while-revalidate=86400' : 'public, max-age=86400',
     'X-Content-Type-Options': 'nosniff',
   });
+  if (ext === '.ggb') {
+    headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
+    const reqOrigin = request.headers.get('origin');
+    const configuredViewer = (import.meta.env.PUBLIC_GEOGEBRA_VIEWER_ORIGIN || '').trim();
+    if (
+      reqOrigin &&
+      ((configuredViewer && reqOrigin === configuredViewer) ||
+        /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(reqOrigin))
+    ) {
+      headers.set('Access-Control-Allow-Origin', reqOrigin);
+      headers.set('Vary', 'Origin');
+    }
+  }
 
   if (request.headers.get('if-none-match') === etag) {
     return new Response(null, { status: 304, headers });

@@ -191,3 +191,57 @@ class AIConversation(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     upstream_id: Mapped[str | None] = mapped_column(String(128))
+
+
+class UserStudySync(Base):
+    __tablename__ = "user_study_sync"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    read_slugs: Mapped[list[str]] = mapped_column(
+        JSONB().with_variant(JSON(), "sqlite"),
+        default=list,
+        server_default=text("'[]'"),
+    )
+    bookmarked_slugs: Mapped[list[str]] = mapped_column(
+        JSONB().with_variant(JSON(), "sqlite"),
+        default=list,
+        server_default=text("'[]'"),
+    )
+    srs_cards: Mapped[dict[str, Any]] = mapped_column(
+        JSONB().with_variant(JSON(), "sqlite"),
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    cbm_stats: Mapped[dict[str, Any]] = mapped_column(
+        JSONB().with_variant(JSON(), "sqlite"),
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    activity_days: Mapped[dict[str, int]] = mapped_column(
+        JSONB().with_variant(JSON(), "sqlite"),
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    lab_states: Mapped[dict[str, Any]] = mapped_column(
+        JSONB().with_variant(JSON(), "sqlite"),
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class LabTelemetryBucket(Base):
+    __tablename__ = "lab_telemetry_buckets"
+
+    lab_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    loads_ok: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    loads_failed: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    total_load_ms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    poe_correct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    poe_wrong: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    missions_completed: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

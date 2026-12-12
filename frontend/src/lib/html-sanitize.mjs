@@ -38,6 +38,7 @@ const ALLOWED_TAGS = new Set([
   'hr',
   'i',
   'iframe',
+  'img',
   'ins',
   'kbd',
   'li',
@@ -120,6 +121,13 @@ const ALLOWED_DATA_ATTRS = new Set([
   'data-note-preview',
   'data-wikilink-type',
   'data-wikilink-target',
+  'data-geogebra',
+  'data-geogebra-host',
+  'data-geogebra-id',
+  'data-geogebra-lang',
+  'data-geogebra-poster',
+  'data-geogebra-summary',
+  'data-mathplot',
 ]);
 
 /**
@@ -279,9 +287,26 @@ function sanitizeElementProperties(props, tag) {
     if (!kebab) continue;
     if (!ALLOWED_DATA_ATTRS.has(kebab) && !/^data-umko-[a-z0-9-]+$/.test(kebab)) continue;
     if (typeof propVal === 'string' || typeof propVal === 'number' || typeof propVal === 'boolean') {
-      const maxLen = kebab === 'data-umko-quiz' ? 50_000 : 500;
+      const maxLen =
+        kebab === 'data-umko-quiz' || kebab === 'data-geogebra' || kebab === 'data-mathplot'
+          ? 200_000
+          : 500;
       out[kebab] = String(propVal).slice(0, maxLen);
     }
+  }
+
+  if (tag === 'img') {
+    const rawSrc = typeof props.src === 'string' ? props.src.trim() : '';
+    if (!rawSrc.startsWith('/') || rawSrc.startsWith('//')) return null;
+    out.src = rawSrc.slice(0, 500);
+    if (typeof props.alt === 'string') out.alt = props.alt.slice(0, 500);
+    if (typeof props.loading === 'string' && ['lazy', 'eager'].includes(props.loading)) {
+      out.loading = props.loading;
+    }
+    if (typeof props.decoding === 'string' && ['async', 'auto', 'sync'].includes(props.decoding)) {
+      out.decoding = props.decoding;
+    }
+    return out;
   }
 
   if (tag === 'math') {

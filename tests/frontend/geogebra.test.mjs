@@ -67,3 +67,30 @@ test('GeoGebra explain bullets render inline KaTeX formulas cleanly', async () =
  assert.match(html,/<ul><li>Point <span class="katex">/);
  assert.doesNotMatch(html,/<ul><li>[^<]*\$B_2/);
 });
+
+test('renderInlineRichMathHtml formats inline code and bold safely alongside KaTeX and structured explain items render SSR ul', async () => {
+ const {renderInlineRichMathHtml}=await import('../../frontend/src/lib/inline-katex.mjs');
+ const {renderMarkdown}=await import('../../frontend/src/lib/markdown.mjs');
+
+ const rich=renderInlineRichMathHtml('Index `step` reaches **end** with $2^k$ & <tag>.');
+ assert.match(rich,/<code class="geogebra-inline-code" dir="ltr">step<\/code>/);
+ assert.match(rich,/<strong>end<\/strong>/);
+ assert.match(rich,/<span class="katex">/);
+ assert.match(rich,/&lt;tag&gt;/);
+
+ const md=[
+  '```geogebra',
+  'id: "rich-ssr"',
+  'commands:',
+  '  - "n = Slider(0, 4, 1)"',
+  'explain:',
+  '  - text: "Stage $E_k$ uses `n` with color."',
+  '    color: "#2563eb"',
+  '    style: line',
+  '    tag: "Row"',
+  '```',
+ ].join('\n');
+ const html=await renderMarkdown(md);
+ assert.match(html,/<ul><li>Stage <span class="katex">/);
+ assert.match(html,/<code class="geogebra-inline-code" dir="ltr">n<\/code>/);
+});

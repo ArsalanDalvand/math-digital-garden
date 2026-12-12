@@ -113,6 +113,7 @@ export function GraphSettingsPopover({
           aria-label="رنگ‌بندی گره‌ها"
         >
           <option value="kind">بر اساس نوع مفهوم (UMKO)</option>
+          <option value="frontier">بر اساس مرز یادگیری (آماده / قفل)</option>
           <option value="mastery">بر اساس وضعیت یادگیری من</option>
           <option value="level">بر اساس سطح دشواری (L1–L5)</option>
           <option value="chapter">بر اساس فصل و کتاب</option>

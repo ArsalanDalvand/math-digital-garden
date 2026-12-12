@@ -14,6 +14,7 @@ UMKO v1.1/v1.2 vaults:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -462,7 +463,16 @@ def _preprocess_umko_markdown_for_latex(
 
     body = re.sub(r"```quiz\s*\n([\s\S]*?)```", _quiz_repl, body)
 
-    # 2. Transform interactive web blocks into clean print callouts
+    # 2. Transform interactive web blocks into clean print callouts (+ optional raster poster)
+    _repo_root = Path(__file__).resolve().parents[2]
+    _poster_manifest_path = _repo_root / "frontend" / "src" / "data" / "geogebra-posters.json"
+    _poster_manifest: dict[str, str] = {}
+    if _poster_manifest_path.exists():
+        try:
+            _poster_manifest = json.loads(_poster_manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            _poster_manifest = {}
+
     def _visual_repl(match: re.Match[str]) -> str:
         lang = match.group(1).lower()
         content = match.group(2)
@@ -470,9 +480,12 @@ def _preprocess_umko_markdown_for_latex(
         cap_m = re.search(r"caption:\s*[\"']([^\"']+)[\"']", content)
         if cap_m:
             caption = cap_m.group(1)
+        id_m = re.search(r"(?:^|\n)\s*id:\s*[\"']?([a-zA-Z0-9_-]+)[\"']?", content)
+        lab_id = id_m.group(1) if id_m else ""
         label_map = {
             "geogebra": "آزمایشگاه تعاملی جئوجبرا",
             "ggb": "آزمایشگاه تعاملی جئوجبرا",
+            "mathplot": "نمودار تعاملی MathPlot",
             "mafs": "نمودار تعاملی Mafs",
             "jsxgraph": "نمودار هندسی JSXGraph",
             "fletcher": "دیاگرام جابجایی Fletcher",
@@ -480,10 +493,19 @@ def _preprocess_umko_markdown_for_latex(
         }
         title = label_map.get(lang, f"بلوک تعاملی {lang}")
         desc = caption or "نسخهٔ تعاملی این نمودار در صفحهٔ آنلاین پایگاه دانش قابل اجرا است."
-        return f"\n> [!info] {title}\n> {desc}\n"
+        online_url = f"https://atomathix.ir/notes/{note_slug}" if note_slug else "https://atomathix.ir/labs"
+
+        poster_line = ""
+        rel_poster = _poster_manifest.get(f"id:{lab_id}", "") if lab_id else ""
+        if rel_poster and rel_poster.lower().endswith((".png", ".jpg", ".jpeg")):
+            abs_poster = _repo_root / "frontend" / "public" / rel_poster.lstrip("/")
+            if abs_poster.exists():
+                poster_line = f"\n> ![{desc}]({abs_poster})\n>"
+
+        return f"\n> [!info] {title}{poster_line}\n> {desc} — نسخهٔ تعاملی: `{online_url}`\n"
 
     body = re.sub(
-        r"```(geogebra|ggb|mafs|jsxgraph|fletcher|mermaid)\s*\n([\s\S]*?)```",
+        r"```(geogebra|ggb|mathplot|mafs|jsxgraph|fletcher|mermaid)\s*\n([\s\S]*?)```",
         _visual_repl,
         body,
     )

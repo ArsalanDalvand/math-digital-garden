@@ -1,0 +1,71 @@
+---
+import LabsCatalog, { type LabCatalogItem } from '../components/labs/LabsCatalog';
+import staticLabPosters from '../data/geogebra-posters.json';
+import Reader from '../layouts/Reader.astro';
+import { getKnowledgeIndex } from '../lib/catalogue.mjs';
+import { computeGeoGebraHash, parseGeoGebra, parseMathPlot } from '../lib/obsidian-plugins.mjs';
+import { detectNoteLang, localizedNoteTitle } from '../lib/pipeline/wikilink-utils.mjs';
+
+export const prerender = false;
+
+const index = await getKnowledgeIndex();
+const posters = staticLabPosters as Record<string, string>;
+const fenceRe = /```(geogebra|ggb|mathplot)[ \t]*\r?\n([\s\S]*?)\r?\n```/gi;
+
+const initialLabs: LabCatalogItem[] = [];
+for (const note of index.notes) {
+  const rm = (note.render_meta ?? {}) as Record<string, unknown>;
+  const raw = String(note.current_content || '');
+  const isVisualLab = rm.kind === 'visual_lab' || /```(?:geogebra|ggb|mathplot)/i.test(raw);
+  if (!isVisualLab) continue;
+
+  const lang: 'fa' | 'en' = detectNoteLang(note) === 'en' ? 'en' : 'fa';
+  const title = localizedNoteTitle(note, lang);
+  const labIds: string[] = [];
+  const engines = new Set<string>();
+  let poster = '';
+  let missionCount = 0;
+  let hasPoe = false;
+
+  const re = new RegExp(fenceRe.source, 'gi');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(raw)) !== null) {
+    const fenceLang = m[1].toLowerCase();
+    try {
+      const cfg = fenceLang === 'mathplot' ? parseMathPlot(m[2]) : parseGeoGebra(m[2]);
+      const id = cfg.id || '';
+      if (id) labIds.push(id);
+      engines.add(cfg.engine === 'mathplot' || fenceLang === 'mathplot' ? 'MathPlot' : 'GeoGebra');
+      if (!poster) {
+        const h = computeGeoGebraHash(cfg);
+        poster = cfg.poster || (id ? posters[`id:${id}`] : '') || posters[`hash:${h}`] || '';
+      }
+      if (Array.isArray(cfg.missions)) missionCount += cfg.missions.length;
+      if (cfg.poe) hasPoe = true;
+    } catch {}
+  }
+
+  const visualizes = Array.isArray(rm.rel_visualizes)
+    ? rm.rel_visualizes.filter((x): x is string => typeof x === 'string').slice(0, 6)
+    : [];
+  const chapter = note.chapter_slug || '';
+
+  initialLabs.push({
+    slug: note.slug,
+    title,
+    slogan: String((lang === 'en' ? rm.slogan_en : rm.slogan_fa) || rm.slogan_fa || rm.slogan_en || ''),
+    lang,
+    chapter,
+    labIds,
+    engines: engines.size > 0 ? Array.from(engines) : ['GeoGebra'],
+    visualizes,
+    poster,
+    missionCount,
+    hasPoe,
+  });
+}
+---
+
+<Reader title="گالری آزمایشگاه‌های بصری و تعاملی" hidePageHeading={false}>
+  <LabsCatalog client:load initialLabs={initialLabs} />
+</Reader>

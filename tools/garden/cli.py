@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -134,6 +135,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional directory containing Vazirmatn-*.ttf fonts",
     )
     p_exp.add_argument("--json", action="store_true", dest="as_json", help="Print JSON summary")
+
+    # 6. garden compile-labs
+    p_comp = sub.add_parser(
+        "compile-labs",
+        help="Compile all GeoGebra labs in Markdown with Chromium + real GeoGebra engine",
+    )
+    p_comp.add_argument("target", nargs="+", type=Path, help="Vault directory or .md files")
+    p_comp.add_argument("--json", action="store_true", dest="as_json", help="Print JSON report")
+    p_comp.add_argument("--no-cache", action="store_true", help="Ignore compilation hash cache")
+    p_comp.add_argument(
+        "--posters", type=Path, default=None, help="Optional directory to save compiled PNG posters"
+    )
+    p_comp.add_argument(
+        "--timeout", type=int, default=25000, help="Per-lab compile timeout in ms (default: 25000)"
+    )
 
     return parser
 
@@ -265,6 +281,20 @@ def main(argv: list[str] | None = None) -> int:
                 f"-> {res.master_tex_path}" + (f" | PDF: {res.pdf_path}" if res.pdf_path else "")
             )
         return 0
+
+    if args.command == "compile-labs":
+        script_path = Path(__file__).resolve().parent / "compile_labs.mjs"
+        cmd = ["node", str(script_path), *[str(t) for t in args.target]]
+        if args.as_json:
+            cmd.append("--json")
+        if args.no_cache:
+            cmd.append("--no-cache")
+        if args.posters:
+            cmd.extend(["--posters", str(args.posters)])
+        if args.timeout:
+            cmd.extend(["--timeout", str(args.timeout)])
+        proc = subprocess.run(cmd, check=False)
+        return proc.returncode
 
     return 2
 

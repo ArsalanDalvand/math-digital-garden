@@ -1,8 +1,10 @@
 import { useStore } from '@nanostores/react';
-import { Maximize2, RefreshCw, RotateCcw, SlidersHorizontal } from 'lucide-react';
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
+import { Maximize2, RefreshCw, RotateCcw, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { KnowledgeGraphEngine } from '../../lib/graph/canvas-engine.ts';
 import { getColorLensLegend } from '../../lib/graph/color-lens.ts';
+import type { FrontierSummary } from '../../lib/graph/frontier.ts';
+import { parseStudyState, STUDY_STORAGE_KEY } from '../../lib/study-state.mjs';
 import {
   fetchGraphSitemap,
   getKindVisual,
@@ -65,6 +67,16 @@ export default function GraphWidget({ slug, graphUrl = '/api/graph.json' }: Grap
   const [pathTrace, setPathTrace] = useState<PathTraceResult>(EMPTY_TRACE);
   const [shortestPath, setShortestPath] = useState<ShortestPathResult | null>(null);
   const [theoremAnatomy, setTheoremAnatomy] = useState<TheoremAnatomyResult | null>(null);
+  const [frontier, setFrontier] = useState<FrontierSummary | null>(null);
+  const [readStudySlugs, setReadStudySlugs] = useState<string[]>(() => {
+    try {
+      return typeof window !== 'undefined'
+        ? parseStudyState(window.localStorage.getItem(STUDY_STORAGE_KEY)).read
+        : [];
+    } catch {
+      return [];
+    }
+  });
 
   const inlineContainerRef = useRef<HTMLDivElement | null>(null);
   const inlineCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -113,6 +125,7 @@ export default function GraphWidget({ slug, graphUrl = '/api/graph.json' }: Grap
           }
         },
         onTheoremAnatomyChange: (nextAnatomy) => setTheoremAnatomy(nextAnatomy),
+        onFrontierChange: (nextFrontier) => setFrontier(nextFrontier),
         onOverflowClusterClick: (category) => {
           setHover(null);
           const cur = $graphUi.get();
@@ -185,8 +198,15 @@ export default function GraphWidget({ slug, graphUrl = '/api/graph.json' }: Grap
 
   useEffect(() => {
     syncThemeFromDom();
+    const onStudyProgress = () => {
+      try {
+        setReadStudySlugs(parseStudyState(window.localStorage.getItem(STUDY_STORAGE_KEY)).read);
+      } catch {}
+    };
+    window.addEventListener('garden:study-progress', onStudyProgress);
     const engine = engineRef.current;
     return () => {
+      window.removeEventListener('garden:study-progress', onStudyProgress);
       if (typeof document !== 'undefined') {
         delete document.body.dataset.graphBlur;
       }
@@ -232,6 +252,7 @@ export default function GraphWidget({ slug, graphUrl = '/api/graph.json' }: Grap
         setPathTrace(engineRef.current.getPathTrace());
         setShortestPath(engineRef.current.getShortestPath());
         setTheoremAnatomy(engineRef.current.getTheoremAnatomy());
+        setFrontier(engineRef.current.getFrontierSummary());
         patchState({
           ...stats,
           pinnedCount: stats.pinnedCount ?? 0,
@@ -278,11 +299,13 @@ export default function GraphWidget({ slug, graphUrl = '/api/graph.json' }: Grap
       searchQuery: state.searchQuery,
       selectedNodeId: state.selectedNodeId,
       masteryMap: state.masteryMap,
+      readStudySlugs,
       bridgeTargetId: state.bridgeTargetId,
       pivotSlug: state.pivotSlug || slug,
     });
   }, [
     slug,
+    readStudySlugs,
     state.depth,
     effectiveLayoutMode,
     state.dagOrientation,
@@ -494,6 +517,14 @@ export default function GraphWidget({ slug, graphUrl = '/api/graph.json' }: Grap
   const pivotTitle = pivotNode?.title || effectivePivot.replace(/^notes\//, '');
   const sidebarLegendItems = getColorLensLegend(fullNodes, 'kind', isDark);
 
+  const completedIds = useMemo(() => {
+    const out = new Set<string>(readStudySlugs);
+    for (const [id, st] of Object.entries(state.masteryMap)) {
+      if (st === 'mastered') out.add(id);
+    }
+    return [...out];
+  }, [readStudySlugs, state.masteryMap]);
+
   const inlineContainerRect = inlineContainerRef.current?.getBoundingClientRect() ?? null;
   const readyAttr = state.status === 'ready' ? 'true' : state.status;
 
@@ -577,6 +608,19 @@ export default function GraphWidget({ slug, graphUrl = '/api/graph.json' }: Grap
           }}
           onRevealHubs={() => patchState({ showHubsAndRaw: true })}
         />
+      )}
+
+      {state.status === 'ready' && frontier?.bestNext && (
+        <a
+          href={`/notes/${encodeURIComponent(frontier.bestNext.id.replace(/^notes\//, ''))}`}
+          className="kg-best-next-pill"
+          data-graph-best-next={frontier.bestNext.id}
+          title="گام پیشنهادی بعدی بر اساس پیش‌نیازهای تکمیل‌شده"
+        >
+          <Sparkles size={12} aria-hidden="true" />
+          <span className="kg-best-next-label">گام بعدی:</span>
+          <span className="kg-best-next-title">{frontier.bestNext.title}</span>
+        </a>
       )}
 
       <p
@@ -718,6 +762,8 @@ export default function GraphWidget({ slug, graphUrl = '/api/graph.json' }: Grap
         pathTrace={pathTrace}
         shortestPath={shortestPath}
         theoremAnatomy={theoremAnatomy}
+        frontier={frontier}
+        completedIds={completedIds}
         selectedNode={selectedNode}
         selectedConnections={nodeConnections}
         isPivoted={isPivoted}

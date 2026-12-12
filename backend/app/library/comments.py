@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated
 from uuid import UUID
 
@@ -26,11 +27,16 @@ def _comment_author(user: User | None) -> tuple[str, str]:
     return (name, user.role)
 
 
+_STEP_TAG_RE = re.compile(r"^\[step:#([A-Za-z0-9_:-]{1,120})\]\s*")
+
+
 def _comment_dto(c: LibraryComment, author: User | None) -> dict[str, object]:
     author_name, author_role = _comment_author(author)
+    step_match = _STEP_TAG_RE.match(c.content or "")
     return dict(
         id=c.id,
         content=c.content,
+        step_id=step_match.group(1) if step_match else None,
         user_id=c.user_id,
         author_name=author_name,
         author_role=author_role,
@@ -42,6 +48,7 @@ def _comment_dto(c: LibraryComment, author: User | None) -> dict[str, object]:
 
 class Comment(Contract):
     parent_id: UUID | None = None
+    step_id: str | None = Field(default=None, max_length=120)
     content: str = Field(min_length=1, max_length=10_000)
 
 
@@ -102,8 +109,13 @@ async def comment(target: CommentTarget, body: Comment, db: DB, user: Me, _: Wri
         )
         if thread is None or thread.parent_id:
             raise HTTPException(422, "Reply must reference a page-level thread")
+    raw_content = body.content
+    if body.step_id and not _STEP_TAG_RE.match(raw_content):
+        clean_step = re.sub(r"[^A-Za-z0-9_:-]", "", body.step_id.strip())
+        if clean_step:
+            raw_content = f"[step:#{clean_step}] {raw_content}"
     entry = LibraryComment(
-        **target[0], user_id=user.id, content=body.content, parent_id=body.parent_id
+        **target[0], user_id=user.id, content=raw_content, parent_id=body.parent_id
     )
     db.add(entry)
     await db.commit()

@@ -122,3 +122,81 @@ export function previewBlocks(raw) {
   }
   return out;
 }
+
+/**
+ * Strip Markdown, wikilinks, LaTeX delimiters, and UMKO directive syntax for rendered-to-raw line matching.
+ * @param {string} line
+ * @returns {string}
+ */
+export function stripMarkdownForMatch(line) {
+  return String(line ?? '')
+    .replace(/^ {0,3}:{3,}[a-zA-Z0-9_-]*\[?/, '')
+    .replace(/\](?:\{[^}\r\n]*\})?[ \t]*$/, '')
+    .replace(/\{#[a-zA-Z0-9_-]+\}[ \t]*$/, '')
+    .replace(
+      /\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g,
+      (_m, target, alias) => alias || target,
+    )
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/:cloze\[([^\]]+)\](?:\{[^}]*\})?/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\$\$?([^$\n]+?)\$\$?/g, '$1')
+    .replace(/^[\s>*#\-+0-9.)]+/, '')
+    .replace(/[*_~\\{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Locate the document offset inside a raw Markdown block that best corresponds to clicked rendered text.
+ * @param {string} raw
+ * @param {number} baseFrom
+ * @param {string} targetText
+ * @param {number | null} [fallbackFraction]
+ * @returns {number | null}
+ */
+export function findOffsetInBlock(raw, baseFrom, targetText, fallbackFraction = null) {
+  const cleanTarget = String(targetText ?? '')
+    .replace(/[*_~\\{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const lines = raw.split('\n');
+
+  if (cleanTarget.length >= 2) {
+    let offset = 0;
+    let bestOffset = null;
+    let bestScore = 0;
+
+    for (const line of lines) {
+      const stripped = stripMarkdownForMatch(line);
+      if (stripped.length >= 2) {
+        if (stripped === cleanTarget) {
+          return baseFrom + offset;
+        }
+        if (cleanTarget.includes(stripped) || stripped.includes(cleanTarget)) {
+          const score = Math.min(stripped.length, cleanTarget.length);
+          if (score > bestScore) {
+            bestScore = score;
+            bestOffset = baseFrom + offset;
+          }
+        }
+      }
+      offset += line.length + 1;
+    }
+    if (bestScore >= 4 && bestOffset !== null) {
+      return bestOffset;
+    }
+  }
+
+  if (typeof fallbackFraction === 'number' && Number.isFinite(fallbackFraction) && lines.length > 0) {
+    const clamped = Math.max(0, Math.min(1, fallbackFraction));
+    const targetIdx = Math.min(lines.length - 1, Math.max(0, Math.floor(clamped * lines.length)));
+    let offset = 0;
+    for (let i = 0; i < targetIdx; i++) {
+      offset += lines[i].length + 1;
+    }
+    return baseFrom + offset;
+  }
+
+  return null;
+}

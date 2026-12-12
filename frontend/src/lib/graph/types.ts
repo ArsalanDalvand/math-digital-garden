@@ -25,7 +25,7 @@ export type NodeShape =
   | 'triangle'
   | 'octagon';
 
-export type ColorByMode = 'kind' | 'level' | 'chapter' | 'mastery';
+export type ColorByMode = 'kind' | 'level' | 'chapter' | 'mastery' | 'frontier';
 
 export type PathTraceMode = 'off' | 'prerequisites' | 'impact';
 

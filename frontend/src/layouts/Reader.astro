@@ -9,7 +9,7 @@ import NoteOutline from '../components/NoteOutline.astro';
 import AccountMenu from '../components/AccountMenu';
 import CommandPalette from '../components/search/CommandPalette';
 import LibraryNavigation from '../components/LibraryNavigation.astro';
-import {BookOpen,Search,PanelRightClose,PanelLeft,SunMoon,GitPullRequest,Ellipsis,House} from 'lucide-react';
+import {BookMarked,BookOpen,BrainCircuit,Compass,Search,PanelRightClose,PanelLeft,SunMoon,GitPullRequest,Ellipsis,House,Maximize2,Minimize2,ChevronLeft} from 'lucide-react';
 import '@fontsource/vazirmatn/400.css';
 import '@fontsource/vazirmatn/500.css';
 import '@fontsource/vazirmatn/600.css';
@@ -17,6 +17,12 @@ import '@fontsource/vazirmatn/700.css';
 import 'katex/dist/katex-swap.min.css';
 import '../styles/app.css';
 interface HeadingItem { depth: number; slug: string; text: string }
+interface BreadcrumbInfo {
+  bookLabel?: string;
+  bookHref?: string;
+  chapterLabel?: string;
+  chapterHref?: string;
+}
 interface Props {
   title: string;
   headings?: HeadingItem[];
@@ -24,21 +30,54 @@ interface Props {
   hidePageHeading?: boolean;
   noteLang?: 'fa' | 'en';
   noteDir?: 'rtl' | 'ltr';
+  breadcrumb?: BreadcrumbInfo;
 }
-const { title, documentPage = false, hidePageHeading = false, noteLang, noteDir } = Astro.props;
+const { title, documentPage = false, hidePageHeading = false, noteLang, noteDir, breadcrumb } = Astro.props;
 const tools=Astro.slots.has('tools');
 const note=tools||documentPage;
 const brandName = import.meta.env.PUBLIC_BRAND_NAME || process.env.PUBLIC_BRAND_NAME || process.env.SITE_TITLE || 'باغ ریاضی';
 const siteLang = import.meta.env.PUBLIC_SITE_LANG || process.env.PUBLIC_SITE_LANG || 'fa';
 const siteDir = import.meta.env.PUBLIC_SITE_DIR || process.env.PUBLIC_SITE_DIR || (['fa', 'ar', 'he', 'ur'].includes(siteLang) ? 'rtl' : 'ltr');
+const hasBreadcrumb = Boolean(breadcrumb && (breadcrumb.bookLabel || breadcrumb.chapterLabel));
 ---
 <!doctype html><html lang={siteLang} dir={siteDir}><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>{title} | {brandName}</title><link rel="icon" href="/favicon.svg"/>
-<script is:inline>try{const theme=localStorage.getItem('garden-theme')||'light';document.documentElement.dataset.theme=theme==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):theme;document.documentElement.dataset.fixedToolbar=localStorage.getItem('garden-fixed-toolbar')||'true'}catch{}</script>
-</head><body class:list={['workspace-app',{'has-tools':tools}]}>
+<script is:inline>try{const theme=localStorage.getItem('garden-theme')||'light';document.documentElement.dataset.theme=theme==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):theme;document.documentElement.dataset.readingSurface=localStorage.getItem('garden-reading-surface')||'default';const autoHide=localStorage.getItem('garden-auto-hide-toolbar');document.documentElement.dataset.autoHideToolbar=autoHide!==null?autoHide:(window.innerWidth<900?'true':'false');document.documentElement.dataset.fixedToolbar=localStorage.getItem('garden-fixed-toolbar')||'true'}catch{}</script>
+</head><body class:list={['workspace-app',{'has-tools':tools,'has-doc-toolbar':note}]}>
 <a class="workspace-skip" href="#main">رفتن به متن</a>
 <header class="workspace-header">
   <button data-nav-toggle aria-label="باز و بسته کردن فهرست" aria-controls="workspace-navigation" aria-expanded="true"><PanelRightClose size={18} aria-hidden="true"/></button>
-  <a href="/" class="workspace-brand"><BookOpen size={20} aria-hidden="true"/><strong>{brandName}</strong></a>
+  <a href="/" class="workspace-brand"><BookOpen size={19} aria-hidden="true"/><strong>{brandName}</strong></a>
+  <div class="document-toolbar" role="group" aria-label="ابزارهای یادداشت">
+    <div class="document-location" data-doc-location data-scrolled="false" title={title}>
+      <div class="doc-loc-trail" dir={hasBreadcrumb ? noteDir : undefined} lang={hasBreadcrumb ? noteLang : undefined}>
+        {hasBreadcrumb ? (
+          <>
+            {breadcrumb?.bookLabel && (breadcrumb?.bookHref ? <a href={breadcrumb.bookHref} class="doc-crumb-link">{breadcrumb.bookLabel}</a> : <span>{breadcrumb.bookLabel}</span>)}
+            {breadcrumb?.bookLabel && breadcrumb?.chapterLabel && <ChevronLeft size={13} className="doc-crumb-sep" aria-hidden="true"/>}
+            {breadcrumb?.chapterLabel && (breadcrumb?.chapterHref ? <a href={breadcrumb.chapterHref} class="doc-crumb-link">{breadcrumb.chapterLabel}</a> : <span>{breadcrumb.chapterLabel}</span>)}
+          </>
+        ) : (
+          <span class="doc-crumb-current">{note ? title : ''}</span>
+        )}
+      </div>
+      <div class="doc-loc-scrolled" dir={noteDir} lang={noteLang}>
+        <span class="doc-scrolled-title">{title}</span>
+        {note && <span class="doc-progress-pct" data-reading-pct hidden>۰٪</span>}
+      </div>
+    </div>
+    <div data-note-header-actions class="note-header-actions"></div>
+    <div data-note-extra-actions class="note-extra-actions"></div>
+    <div class="document-options">
+      <ReadingSettings />
+      {note&&<button type="button" class="desktop-focus-toggle" data-focus-toggle aria-label="حالت تمرکز (F)" title="حالت تمرکز (F)" aria-pressed="false"><Maximize2 size={16} className="focus-icon-enter" aria-hidden="true"/><Minimize2 size={16} className="focus-icon-exit" aria-hidden="true"/></button>}
+      {note&&<NoteOutline />}
+      {tools&&<><button class="desktop-tools-toggle" data-tools-toggle aria-label="ابزارهای مطالعه" title="ابزارهای مطالعه" aria-controls="workspace-study-tools" aria-expanded="true"><PanelLeft size={18} aria-hidden="true"/></button><MobileStudyTools client:load/></>}
+      {note&&<div class="workspace-more">
+        <button type="button" data-more-toggle aria-label="عملیات یادداشت" aria-controls="workspace-more-panel" aria-expanded="false" title="عملیات یادداشت"><Ellipsis size={19} aria-hidden="true"/></button>
+        <div id="workspace-more-panel" class="workspace-more-panel" hidden><p class="note-menu-label">این یادداشت</p><div data-note-more></div></div>
+      </div>}
+    </div>
+  </div>
   <nav aria-label="ابزارهای عمومی">
     <button
       type="button"
@@ -53,6 +92,7 @@ const siteDir = import.meta.env.PUBLIC_SITE_DIR || process.env.PUBLIC_SITE_DIR |
     </button>
     <AccountMenu client:load />
   </nav>
+  {note&&<div class="reading-progress" aria-hidden="true" data-reading-progress></div>}
 </header>
 <div class="workspace-grid">
   <button type="button" data-nav-backdrop class="workspace-nav-backdrop" aria-label="بستن فهرست" hidden></button>
@@ -61,27 +101,16 @@ const siteDir = import.meta.env.PUBLIC_SITE_DIR || process.env.PUBLIC_SITE_DIR |
   <nav aria-label="بخش‌های باغ">
     <a class="workspace-search" href="/search" aria-current={Astro.url.pathname==='/search'?'page':undefined}><Search size={18} aria-hidden="true"/>جست‌وجو در یادداشت‌ها</a>
     <a href="/" aria-current={Astro.url.pathname==='/'?'page':undefined}><House size={18} aria-hidden="true"/>خانه</a>
+    <a href="/practice" aria-current={Astro.url.pathname==='/practice'?'page':undefined}><BrainCircuit size={18} aria-hidden="true"/>مرور و تمرین</a>
+    <a href="/labs" aria-current={Astro.url.pathname==='/labs'?'page':undefined}><Compass size={18} aria-hidden="true"/>آزمایشگاه‌های بصری</a>
+    <a href="/glossary" aria-current={Astro.url.pathname==='/glossary'?'page':undefined}><BookMarked size={18} aria-hidden="true"/>واژه‌نامهٔ انجمن ریاضی</a>
     <a href="/review" data-admin-link hidden aria-current={Astro.url.pathname==='/review'?'page':undefined}><GitPullRequest size={18} aria-hidden="true"/>بازبینی پیشنهادها</a>
   </nav>
   <slot name="nav"><LibraryNavigation/></slot>
   <div class="workspace-nav-settings"><button data-theme-toggle aria-label="تغییر پوسته"><SunMoon size={18} aria-hidden="true"/><span>پوستهٔ روشن / تیره</span></button><p data-theme-save-status role="status"></p></div>
 </aside>
 <main id="main" class="workspace-main">
-  <div class="document-toolbar-stack"><div class="document-toolbar" role="group" aria-label="ابزارهای یادداشت">
-    <span class="document-location" title={title}>{title}</span>
-    <div data-note-header-actions class="note-header-actions"></div>
-    <div data-note-extra-actions class="note-extra-actions"></div>
-    <div class="document-options">
-      <ReadingSettings />
-      {note&&<NoteOutline />}
-      {tools&&<><button class="desktop-tools-toggle" data-tools-toggle aria-label="ابزارهای مطالعه" title="ابزارهای مطالعه" aria-controls="workspace-study-tools" aria-expanded="true"><PanelLeft size={18} aria-hidden="true"/></button><MobileStudyTools client:load/></>}
-      {note&&<div class="workspace-more">
-        <button type="button" data-more-toggle aria-label="عملیات یادداشت" aria-controls="workspace-more-panel" aria-expanded="false" title="عملیات یادداشت"><Ellipsis size={20} aria-hidden="true"/></button>
-        <div id="workspace-more-panel" class="workspace-more-panel" hidden><p class="note-menu-label">این یادداشت</p><div data-note-more></div></div>
-      </div>}
-    </div>
-  </div>
-  <div data-editor-toolbar-slot></div>{note&&<div class="reading-progress" aria-hidden="true" data-reading-progress></div>}</div>
+  <div data-editor-toolbar-slot class="editor-toolbar-slot"></div>
   <div class="workspace-document">{!hidePageHeading&&<h1 dir={noteDir} lang={noteLang}>{title}</h1>}<slot/></div>
 </main>
 {tools&&<aside id="workspace-study-tools" class="workspace-tools" aria-label="ابزارهای مطالعه"><slot name="tools"/></aside>}
@@ -90,6 +119,7 @@ const siteDir = import.meta.env.PUBLIC_SITE_DIR || process.env.PUBLIC_SITE_DIR |
  import 'katex/contrib/copy-tex';
  import '../scripts/umko-tabs';
  import '../scripts/umko-interactive';
+ import '../scripts/selection-bar';
  import '../scripts/study-tools';
  import { showToast } from '../scripts/toast';
  const openCmdk = () => {
@@ -153,11 +183,26 @@ const siteDir = import.meta.env.PUBLIC_SITE_DIR || process.env.PUBLIC_SITE_DIR |
  navClose?.addEventListener('click',()=>setNavigation(false,true));
  backdrop?.addEventListener('click',()=>setNavigation(false,true));
  moreToggle?.addEventListener('click',()=>setMore(moreToggle.getAttribute('aria-expanded')!=='true'));
+ const focusToggle=document.querySelector<HTMLButtonElement>('[data-focus-toggle]');
  let wasFocused=false;
- function syncFocus(){const focused=document.documentElement.dataset.readingFocus==='true';if(focused)setNavigation(false);else if(wasFocused)setNavigation(!mobile);wasFocused=focused;toolsToggle?.setAttribute('aria-expanded',String(!focused&&!document.body.classList.contains('tools-collapsed')));}
+ function syncFocus(){const focused=document.documentElement.dataset.readingFocus==='true';if(focused)setNavigation(false);else if(wasFocused)setNavigation(!mobile);wasFocused=focused;toolsToggle?.setAttribute('aria-expanded',String(!focused&&!document.body.classList.contains('tools-collapsed')));focusToggle?.setAttribute('aria-pressed',String(focused));focusToggle?.setAttribute('aria-label',focused?'خروج از حالت تمرکز (F)':'حالت تمرکز (F)');focusToggle?.setAttribute('title',focused?'خروج از حالت تمرکز (F)':'حالت تمرکز (F)');}
  syncFocus();
  document.addEventListener('garden:reading-focus-change',syncFocus);
+ focusToggle?.addEventListener('click',()=>{
+  const nextFocus=document.documentElement.dataset.readingFocus!=='true';
+  document.dispatchEvent(new CustomEvent('garden:set-reading-focus',{detail:{focus:nextFocus}}));
+ });
  document.addEventListener('keydown',event=>{
+  if(!event.defaultPrevented&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&event.key.toLowerCase()==='f'&&focusToggle){
+   const activeTag=(document.activeElement as HTMLElement|null);
+   const isEditable=activeTag&&(activeTag.tagName==='INPUT'||activeTag.tagName==='TEXTAREA'||activeTag.tagName==='SELECT'||activeTag.tagName==='MATH-FIELD'||activeTag.isContentEditable||activeTag.closest('.cm-editor,math-field,[role="dialog"]'));
+   if(!isEditable){
+    event.preventDefault();
+    const nextFocus=document.documentElement.dataset.readingFocus!=='true';
+    document.dispatchEvent(new CustomEvent('garden:set-reading-focus',{detail:{focus:nextFocus}}));
+    return;
+   }
+  }
   if(event.key!=='Escape'||event.defaultPrevented)return;
   if(document.querySelector('dialog[open]')||(event.target as Element)?.closest?.('[role="dialog"]'))return;
   if(outline?.open){outline.open=false;outline.querySelector('summary')?.focus();event.preventDefault();}
@@ -166,24 +211,48 @@ const siteDir = import.meta.env.PUBLIC_SITE_DIR || process.env.PUBLIC_SITE_DIR |
   else if(navToggle?.getAttribute('aria-expanded')==='true'){setNavigation(false,true);event.preventDefault();}
  });
  document.addEventListener('pointerdown',event=>{const target=event.target as Node;if(reading?.open&&!reading.contains(target))reading.open=false;if(outline?.open&&!outline.contains(target))outline.open=false;if(moreToggle?.getAttribute('aria-expanded')==='true'&&!more?.contains(target))setMore(false);});
- mobileNavigation.addEventListener('change',event=>{mobile=event.matches;setMore(false);setNavigation(!mobile&&document.documentElement.dataset.readingFocus!=='true',navigation?.contains(document.activeElement));});
+ mobileNavigation.addEventListener('change',event=>{mobile=event.matches;setMore(false);setNavigation(!mobile&&document.documentElement.dataset.readingFocus!=='true',navigation?.contains(document.activeElement));if(localStorage.getItem('garden-auto-hide-toolbar')===null){document.documentElement.dataset.autoHideToolbar=mobile?'true':'false';document.body.classList.remove('header-hidden');}});
 
  const progressEl=document.querySelector<HTMLElement>('[data-reading-progress]');
- const articleEl=document.querySelector<HTMLElement>('article.note:not([data-live-preview])')||document.querySelector<HTMLElement>('.workspace-document');
- if(progressEl&&articleEl){
+ const docLocationEl=document.querySelector<HTMLElement>('[data-doc-location]');
+ const readingPctEl=document.querySelector<HTMLElement>('[data-reading-pct]');
+ const primaryHeadingEl=document.querySelector<HTMLElement>('.workspace-document h1');
+ if(progressEl||docLocationEl||document.documentElement.dataset.autoHideToolbar){
   let rafPending=false;
-  const updateProgress=()=>{
+  let lastScrollY=window.scrollY||0;
+  const updateScrollState=()=>{
    rafPending=false;
-   const rect=articleEl.getBoundingClientRect();
-   const viewH=window.innerHeight||1;
-   const maxTravel=Math.max(1,rect.height-viewH*0.65);
-   const scrolled=Math.max(0,Math.min(1,(viewH*0.25-rect.top)/maxTravel));
-   progressEl.style.setProperty('--reading-progress',scrolled.toFixed(4));
+   const y=window.scrollY||0;
+   const maxScroll=Math.max(0,document.documentElement.scrollHeight-window.innerHeight);
+   const ratio=(y<=4||maxScroll<=8)?0:Math.max(0,Math.min(1,y/maxScroll));
+   if(progressEl){
+    progressEl.style.setProperty('--reading-progress',ratio.toFixed(4));
+   }
+   if(docLocationEl){
+    const headingHidden=primaryHeadingEl?primaryHeadingEl.getBoundingClientRect().bottom<64:(y>110);
+    docLocationEl.dataset.scrolled=String(headingHidden&&y>36);
+    if(readingPctEl){
+     const pct=Math.round(ratio*100);
+     readingPctEl.hidden=!headingHidden||y<=36;
+     readingPctEl.textContent=`${pct.toLocaleString('fa-IR')}٪`;
+    }
+   }
+   const autoHideEnabled=document.documentElement.dataset.autoHideToolbar==='true';
+   const menuOrEditorOpen=Boolean(reading?.open||outline?.open||more?.classList.contains('is-open')||document.body.classList.contains('nav-open')||document.querySelector('[data-editor-panel]:not([hidden])')||document.querySelector('dialog[open]'));
+   if(!autoHideEnabled||menuOrEditorOpen||y<64){
+    document.body.classList.remove('header-hidden');
+   }else{
+    const delta=y-lastScrollY;
+    if(delta>10&&y>96)document.body.classList.add('header-hidden');
+    else if(delta<-6)document.body.classList.remove('header-hidden');
+   }
+   lastScrollY=y;
   };
-  const onScroll=()=>{if(!rafPending){rafPending=true;requestAnimationFrame(updateProgress);}};
+  const onScroll=()=>{if(!rafPending){rafPending=true;requestAnimationFrame(updateScrollState);}};
   window.addEventListener('scroll',onScroll,{passive:true});
   window.addEventListener('resize',onScroll,{passive:true});
-  updateProgress();
+  document.addEventListener('garden:auto-hide-change',updateScrollState);
+  updateScrollState();
  }
 
  const COPY_ICON_SVG='<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';

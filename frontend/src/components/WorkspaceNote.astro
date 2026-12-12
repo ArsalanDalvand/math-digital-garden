@@ -65,8 +65,9 @@ const { slug, libraryId, readOnly = false } = Astro.props;
       <div class="editor-footer-metrics">
         <span class="editor-save-badge" data-save-badge data-state="saved">ذخیره‌شده</span>
         <span class="editor-stats" data-editor-stats>۰ واژه · ۰ نویسه</span>
+        <div class="editor-lint-bar" data-editor-lint-bar aria-live="polite"></div>
       </div>
-      <p class="editor-hint">Ctrl/⌘+S ذخیره · Ctrl/⌘+Shift+P پیش‌نمایش · Esc خواندن</p>
+      <p class="editor-hint">اسلش (/) برای درج بلوک UMKO · Ctrl/⌘+S ذخیره · Ctrl/⌘+Shift+P پیش‌نمایش</p>
     </div>
 
     <details class="editor-frontmatter-panel">

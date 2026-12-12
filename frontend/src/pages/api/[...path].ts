@@ -4,7 +4,7 @@ import { isAllowedRequestOrigin } from '../../lib/proxy-origin.mjs';
 export const ALL: APIRoute = async ({ request, params, clientAddress }) => {
   const path = params.path ?? '';
   if (
-    !/^(auth|account|library|workspace|proposals|review|ai|notes|graph|books|search)(\/[^?#]*)?$/.test(
+    !/^(auth|account|library|workspace|proposals|review|study|ai|notes|graph|books|search)(\/[^?#]*)?$/.test(
       path,
     ) ||
     path.includes('..')

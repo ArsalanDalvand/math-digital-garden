@@ -1,0 +1,175 @@
+---
+import { ArrowUpLeft, ArrowUpRight, Sparkles } from 'lucide-react';
+import { computeForwardImpact } from '../lib/forward-impact';
+import { type IndexedNote, noteHref } from '../lib/markdown.mjs';
+import { detectNoteLang } from '../lib/pipeline/wikilink-utils.mjs';
+import { UMKO_KINDS } from '../lib/umko.mjs';
+
+interface Props {
+  note: IndexedNote;
+  bySlug: Map<string, IndexedNote>;
+  noteLang?: 'fa' | 'en';
+  noteDir?: 'rtl' | 'ltr';
+}
+
+const { note, bySlug, noteLang, noteDir } = Astro.props;
+const lang: 'fa' | 'en' = noteLang ?? detectNoteLang(note);
+const isEn = lang === 'en';
+const dir: 'rtl' | 'ltr' = noteDir ?? (isEn ? 'ltr' : 'rtl');
+
+const kindsMeta = UMKO_KINDS as Record<string, { label: string; en?: string; color: string }>;
+const impact = computeForwardImpact(note, bySlug, lang, kindsMeta, 4);
+
+function formatNum(n: number): string {
+  return isEn ? String(n) : n.toLocaleString('fa-IR');
+}
+---
+
+{impact.total > 0 && (
+  <aside
+    class="forward-impact-strip"
+    data-forward-impact
+    dir={dir}
+    lang={lang}
+    aria-label={isEn ? 'Downstream mathematical impact' : 'کاربردهای بعدی این یادداشت'}
+  >
+    <div class="forward-impact-head">
+      <div class="forward-impact-title-row">
+        <Sparkles size={15} class="forward-impact-icon" aria-hidden="true" />
+        <strong class="forward-impact-heading">
+          {isEn ? 'Why does this matter?' : 'چرا این یادداشت مهم است؟'}
+        </strong>
+        <span class="forward-impact-count">
+          {isEn
+            ? `Used in ${impact.total} downstream note${impact.total === 1 ? '' : 's'}`
+            : `پایهٔ ${formatNum(impact.total)} یادداشت و تمرین بعدی`}
+        </span>
+      </div>
+      <a class="forward-impact-all" href="#semantic-connections">
+        <span>{isEn ? 'See full network' : 'مشاهدهٔ کل شبکه'}</span>
+        {isEn ? <ArrowUpRight size={13} aria-hidden="true" /> : <ArrowUpLeft size={13} aria-hidden="true" />}
+      </a>
+    </div>
+    <ul class="forward-impact-chips">
+      {impact.items.map((item) => (
+        <li>
+          <a
+            class="forward-impact-chip"
+            href={noteHref(item.slug)}
+            data-note-preview={item.slug}
+            data-preview-focus="box"
+            data-study-link-slug={item.slug}
+          >
+            <span class="forward-impact-rel">{item.relationLabel}:</span>
+            <span class="forward-impact-target">{item.title}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </aside>
+)}
+
+<style>
+  .forward-impact-strip {
+    margin-block: 0.75rem 1.05rem;
+    padding: 0.72rem 0.95rem;
+    border-radius: var(--radius-panel);
+    border: 1px solid color-mix(in oklch, var(--primary) 26%, var(--border));
+    background: color-mix(in oklch, var(--primary) 5%, var(--surface));
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+
+  .forward-impact-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .forward-impact-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.85rem;
+  }
+
+  .forward-impact-icon {
+    color: var(--primary-text);
+    flex-shrink: 0;
+  }
+
+  .forward-impact-heading {
+    color: var(--foreground);
+    font-weight: 700;
+  }
+
+  .forward-impact-count {
+    padding: 0.08rem 0.5rem;
+    border-radius: 9999px;
+    background: var(--primary-soft);
+    color: var(--primary-text);
+    font-size: 0.76rem;
+    font-weight: 600;
+  }
+
+  .forward-impact-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--primary-text);
+    text-decoration: none;
+  }
+
+  .forward-impact-all:hover {
+    text-decoration: underline;
+  }
+
+  .forward-impact-chips {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .forward-impact-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.24rem 0.62rem;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--foreground);
+    font-size: 0.78rem;
+    text-decoration: none;
+    transition: border-color 140ms ease, background-color 140ms ease;
+    max-width: 100%;
+  }
+
+  .forward-impact-chip:hover {
+    border-color: var(--primary);
+    background: var(--surface-hover);
+  }
+
+  .forward-impact-rel {
+    color: var(--muted-foreground);
+    font-size: 0.73rem;
+    white-space: nowrap;
+  }
+
+  .forward-impact-target {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 22ch;
+  }
+</style>

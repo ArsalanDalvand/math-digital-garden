@@ -19,6 +19,7 @@ import {
 import { type CSSProperties, useCallback, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { getColorLensLegend, isLensMonochrome } from '../../lib/graph/color-lens.ts';
+import { estimatePathReadingMinutes, type FrontierSummary } from '../../lib/graph/frontier.ts';
 import { findMissingPrerequisites } from '../../lib/graph/mastery.ts';
 import { PLANE_FILTER_ITEMS, toPersianDigits } from '../../lib/graph/schema.ts';
 import type {
@@ -50,6 +51,8 @@ interface GraphFullscreenModalProps {
   pathTrace: PathTraceResult;
   shortestPath: ShortestPathResult | null;
   theoremAnatomy: TheoremAnatomyResult | null;
+  frontier?: FrontierSummary | null;
+  completedIds?: string[];
   selectedNode: GraphNode | null;
   selectedConnections: {
     incoming: NoteConnectionItem[];
@@ -80,6 +83,8 @@ export function GraphFullscreenModal({
   sitemap,
   pathTrace,
   shortestPath,
+  frontier = null,
+  completedIds = [],
   selectedNode,
   selectedConnections,
   isPivoted,
@@ -162,7 +167,13 @@ export function GraphFullscreenModal({
 
   const containerRect = containerRef.current?.getBoundingClientRect() ?? null;
   const statsText = `${toPersianDigits(state.nodeCount)} گره · ${toPersianDigits(state.linkCount)} پیوند`;
-  const legendEntries = getColorLensLegend(nodes, state.colorBy, isDark, state.masteryMap);
+  const legendEntries = getColorLensLegend(
+    nodes,
+    state.colorBy,
+    isDark,
+    state.masteryMap,
+    frontier?.statusById,
+  );
   const monochromeHint =
     (state.colorBy === 'level' || state.colorBy === 'chapter') &&
     nodes.length > 1 &&
@@ -375,6 +386,7 @@ export function GraphFullscreenModal({
               onChange={(e) => onPatch({ colorBy: e.target.value as ColorByMode })}
             >
               <option value="kind">رنگ: نوع مفهوم</option>
+              <option value="frontier">رنگ: مرز یادگیری</option>
               <option value="mastery">رنگ: وضعیت یادگیری</option>
               <option value="level">رنگ: سطح دشواری</option>
               <option value="chapter">رنگ: فصل و کتاب</option>
@@ -547,6 +559,16 @@ export function GraphFullscreenModal({
                     <X size={13} aria-hidden="true" />
                   </button>
                 </div>
+
+                {checklist.length > 0 && (() => {
+                  const est = estimatePathReadingMinutes(checklist, completedIds);
+                  return (
+                    <div className="kg-path-time-bar" data-graph-path-time>
+                      تخمین زمان مسیر: {toPersianDigits(est.totalMinutes)} دقیقه (
+                      {toPersianDigits(est.remainingMinutes)} دقیقه از {toPersianDigits(est.remainingCount)} یادداشت باقی‌مانده)
+                    </div>
+                  );
+                })()}
 
                 {state.pathTraceMode === 'prerequisites' && missingSteps.length > 0 && (
                   <button

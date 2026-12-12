@@ -1,9 +1,11 @@
 ---
+import StudyAnalyticsDashboard from '../components/workspace/StudyAnalyticsDashboard';
 import Reader from '../layouts/Reader.astro';
 ---
 
 <Reader title="جزوه‌های من" hidePageHeading>
   <div class="workspace-page-container">
+    <StudyAnalyticsDashboard client:load />
     <header class="workspace-page-header">
       <div>
         <h1>جزوه‌های من</h1>

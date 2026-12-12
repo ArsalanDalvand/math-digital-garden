@@ -10,6 +10,8 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { parseCmdkQuery } from '../../lib/cmdk-query';
+import type { GlossaryEntry } from '../../lib/glossary-search';
 import { bookDisplayLabel, stripInlineMarkdown } from '../../lib/search-format.mjs';
 
 interface SearchResultItem {
@@ -22,6 +24,8 @@ interface SearchResultItem {
   slogan?: string;
   snippet?: string;
 }
+
+const PREFIX_SHORTCUTS = ['def:', 'thm:', 'ex:', 'pit:', 'lab:', 'ims:'];
 
 const KIND_FILTERS: Array<{ key: string; label: string }> = [
   { key: '', label: 'همه' },
@@ -51,6 +55,7 @@ export function CommandPalette() {
   const [selectedKind, setSelectedKind] = useState('');
   const [selectedLang, setSelectedLang] = useState(detectInitialLang);
   const [items, setItems] = useState<SearchResultItem[]>([]);
+  const [glossaryItems, setGlossaryItems] = useState<GlossaryEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -104,22 +109,46 @@ export function CommandPalette() {
     const timer = window.setTimeout(async () => {
       setLoading(true);
       setErrorMsg('');
+      const parsed = parseCmdkQuery(query, selectedKind);
       try {
-        const params = new URLSearchParams({ limit: '12' });
-        if (query.trim()) params.set('q', query.trim());
-        if (selectedKind) params.set('kind', selectedKind);
-        if (selectedLang) params.set('lang', selectedLang);
-        const res = await fetch(`/api/search?${params.toString()}`, {
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error('Search unavailable');
-        const data = (await res.json()) as {
-          total?: number;
-          items?: SearchResultItem[];
-        };
+        const notePromise = parsed.glossaryOnly
+          ? Promise.resolve({ total: 0, items: [] as SearchResultItem[] })
+          : (async () => {
+              const params = new URLSearchParams({ limit: '12' });
+              if (parsed.effectiveQuery) params.set('q', parsed.effectiveQuery);
+              if (parsed.effectiveKind) params.set('kind', parsed.effectiveKind);
+              if (selectedLang) params.set('lang', selectedLang);
+              const res = await fetch(`/api/search?${params.toString()}`, {
+                signal: controller.signal,
+              });
+              if (!res.ok) throw new Error('Search unavailable');
+              return (await res.json()) as {
+                total?: number;
+                items?: SearchResultItem[];
+              };
+            })();
+
+        const glossaryPromise =
+          parsed.cleanQuery.length >= 2
+            ? fetch(
+                `/api/glossary.json?${new URLSearchParams({
+                  q: parsed.cleanQuery,
+                  limit: parsed.glossaryOnly ? '10' : '4',
+                }).toString()}`,
+                { signal: controller.signal },
+              )
+                .then((r) => (r.ok ? r.json() : { items: [] }))
+                .catch(() => ({ items: [] }))
+            : Promise.resolve({ items: [] });
+
+        const [data, glossaryData] = await Promise.all([notePromise, glossaryPromise]);
         if (!controller.signal.aborted) {
           const nextItems = Array.isArray(data.items) ? data.items : [];
+          const nextGlossary = Array.isArray((glossaryData as { items?: GlossaryEntry[] }).items)
+            ? ((glossaryData as { items: GlossaryEntry[] }).items ?? [])
+            : [];
           setItems(nextItems);
+          setGlossaryItems(nextGlossary);
           setTotal(typeof data.total === 'number' ? data.total : nextItems.length);
           setActiveIndex(0);
         }
@@ -127,6 +156,7 @@ export function CommandPalette() {
         if ((err as Error)?.name !== 'AbortError' && !controller.signal.aborted) {
           setErrorMsg('امکان جست‌وجوی لحظه‌ای موقتاً فراهم نیست.');
           setItems([]);
+          setGlossaryItems([]);
           setTotal(0);
         }
       } finally {
@@ -318,6 +348,55 @@ export function CommandPalette() {
                     <span>کتابخانه</span>
                   </a>
                 </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1 px-2.5">
+                  <span className="text-[11px] text-muted-foreground">پیشوندها:</span>
+                  {PREFIX_SHORTCUTS.map((pfx) => (
+                    <button
+                      key={pfx}
+                      type="button"
+                      dir="ltr"
+                      data-command-prefix={pfx}
+                      onClick={() => {
+                        setQuery(pfx);
+                        inputRef.current?.focus();
+                      }}
+                      className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-primary hover:bg-accent"
+                    >
+                      {pfx}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {glossaryItems.length > 0 && (
+              <div className="mb-2 border-b border-border pb-2" data-cmdk-glossary>
+                <div className="flex items-center justify-between px-2.5 pb-1 text-[11px] font-semibold text-muted-foreground">
+                  <span>واژه‌نامهٔ انجمن ریاضی ایران</span>
+                  <a
+                    href={`/glossary?q=${encodeURIComponent(parseCmdkQuery(query, selectedKind).cleanQuery)}`}
+                    onClick={() => setOpen(false)}
+                    className="text-primary hover:underline"
+                  >
+                    مشاهده در واژه‌نامه
+                  </a>
+                </div>
+                <ul className="m-0 grid list-none gap-1 p-0 sm:grid-cols-2">
+                  {glossaryItems.map((entry) => (
+                    <li key={`${entry.letter}:${entry.en}`}>
+                      <a
+                        href={`/glossary?q=${encodeURIComponent(entry.en)}`}
+                        onClick={() => setOpen(false)}
+                        className="flex items-center justify-between gap-2 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-foreground no-underline hover:bg-accent"
+                      >
+                        <span className="font-medium">{entry.ims_fa || entry.encyclopedia_fa || '—'}</span>
+                        <span dir="ltr" className="font-mono text-[11px] text-primary">
+                          {entry.en}
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
 
@@ -326,11 +405,13 @@ export function CommandPalette() {
                 {errorMsg}
               </p>
             ) : items.length === 0 ? (
-              <p role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">
-                {loading
-                  ? 'در حال جست‌وجو…'
-                  : 'یادداشتی با این عبارت پیدا نشد. عبارت کوتاه‌تر یا نوع دیگری انتخاب کنید.'}
-              </p>
+              glossaryItems.length === 0 && (
+                <p role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">
+                  {loading
+                    ? 'در حال جست‌وجو…'
+                    : 'یادداشتی با این عبارت پیدا نشد. عبارت کوتاه‌تر یا نوع دیگری انتخاب کنید.'}
+                </p>
+              )
             ) : (
               <ul
                 aria-label="نتایج جست‌وجو"

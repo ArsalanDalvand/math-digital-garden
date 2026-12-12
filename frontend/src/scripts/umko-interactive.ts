@@ -1,3 +1,5 @@
+import { enhanceProofLabs } from './proof-labs';
+
 /**
  * UMKO v2.0 Interactive Controller (event delegation on `document`, zero React hydration):
  *  - `.umko-cloze`: click to reveal/hide blurred active-recall cloze spans.
@@ -157,16 +159,121 @@ function handleParamButtonClick(btn: HTMLButtonElement): void {
   );
 }
 
+function isClozeRevealed(btn: Element): boolean {
+  return btn.getAttribute('aria-pressed') === 'true' || btn.classList.contains('is-revealed');
+}
+
+function isEnglishContext(el: Element): boolean {
+  const lang = (
+    el.closest('[lang]')?.getAttribute('lang') ||
+    document.documentElement.lang ||
+    ''
+  ).toLowerCase();
+  return lang.startsWith('en');
+}
+
+const CLOZE_CONTAINER_SELECTOR =
+  'section.umko-box, details.umko-box > .umko-box-body, .umko-proof, [role="tabpanel"]';
+
+export function syncClozeBars(root: ParentNode = document): void {
+  for (const bar of root.querySelectorAll<HTMLElement>('[data-cloze-bar]')) {
+    const container = bar.parentElement;
+    if (!container) continue;
+    const clozes = Array.from(container.querySelectorAll<HTMLButtonElement>('.umko-cloze'));
+    const total = clozes.length;
+    const revealed = clozes.filter(isClozeRevealed).length;
+    const allRevealed = total > 0 && revealed === total;
+    const isEn = isEnglishContext(bar);
+
+    bar.classList.toggle('is-complete', allRevealed);
+
+    const progress = bar.querySelector<HTMLElement>('[data-cloze-progress]');
+    if (progress) {
+      progress.textContent = isEn
+        ? `${revealed} / ${total} revealed`
+        : `${revealed.toLocaleString('fa-IR')} / ${total.toLocaleString('fa-IR')} تکمیل‌شده`;
+    }
+
+    const bulk = bar.querySelector<HTMLButtonElement>('[data-cloze-bulk]');
+    if (bulk) {
+      bulk.textContent = isEn
+        ? allRevealed
+          ? 'Hide all'
+          : 'Reveal all'
+        : allRevealed
+          ? 'مخفی‌سازی همه'
+          : 'نمایش همه';
+      bulk.setAttribute('aria-pressed', allRevealed ? 'true' : 'false');
+    }
+  }
+}
+
+export function enhanceClozeContainers(root: ParentNode = document): void {
+  const candidates = Array.from(root.querySelectorAll<HTMLElement>(CLOZE_CONTAINER_SELECTOR));
+  for (const container of candidates) {
+    if (container.querySelector(':scope > [data-cloze-bar]')) continue;
+    const clozes = container.querySelectorAll('.umko-cloze');
+    if (clozes.length < 2) continue;
+
+    // Skip outer wrappers when an inner nested container holds its own >=2 cloze group
+    const hasInnerClozeContainer = Array.from(
+      container.querySelectorAll<HTMLElement>(CLOZE_CONTAINER_SELECTOR),
+    ).some((nested) => nested !== container && nested.querySelectorAll('.umko-cloze').length >= 2);
+    if (hasInnerClozeContainer) continue;
+
+    const bar = document.createElement('div');
+    bar.className = 'umko-cloze-bar';
+    bar.setAttribute('data-cloze-bar', '');
+
+    const progress = document.createElement('span');
+    progress.className = 'umko-cloze-progress';
+    progress.setAttribute('data-cloze-progress', '');
+
+    const bulkBtn = document.createElement('button');
+    bulkBtn.type = 'button';
+    bulkBtn.className = 'umko-cloze-bulk-btn';
+    bulkBtn.setAttribute('data-cloze-bulk', '');
+    bulkBtn.setAttribute('aria-pressed', 'false');
+
+    bar.append(progress, bulkBtn);
+    container.prepend(bar);
+  }
+  syncClozeBars(root);
+}
+
 export function initUmkoInteractive(): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  enhanceClozeContainers(document);
+  enhanceProofLabs(document, highlightByRefs, clearHighlights);
   if (window.__umkoInteractiveBound) return;
   window.__umkoInteractiveBound = true;
 
   let pinnedHighlight = false;
 
+  document.addEventListener('garden:cloze-sync', () => {
+    syncClozeBars(document);
+  });
+
   document.addEventListener('click', (event) => {
     const target = event.target as HTMLElement | null;
     if (!target) return;
+
+    // 0. Bulk Cloze toggle inside a Cloze Proof bar
+    const bulkBtn = target.closest<HTMLButtonElement>('[data-cloze-bulk]');
+    if (bulkBtn) {
+      const container = bulkBtn.closest(CLOZE_CONTAINER_SELECTOR) ?? bulkBtn.parentElement?.parentElement;
+      if (container) {
+        const clozes = Array.from(container.querySelectorAll<HTMLButtonElement>('.umko-cloze'));
+        const shouldReveal = !clozes.every(isClozeRevealed);
+        for (const c of clozes) {
+          c.setAttribute('aria-pressed', shouldReveal ? 'true' : 'false');
+          c.classList.toggle('is-revealed', shouldReveal);
+          c.dataset.revealed = shouldReveal ? 'true' : 'false';
+        }
+        syncClozeBars(container);
+      }
+      return;
+    }
 
     // 1. Cloze toggle
     const clozeBtn = target.closest<HTMLButtonElement>('.umko-cloze');
@@ -174,6 +281,8 @@ export function initUmkoInteractive(): void {
       const next = clozeBtn.getAttribute('aria-pressed') !== 'true';
       clozeBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
       clozeBtn.classList.toggle('is-revealed', next);
+      clozeBtn.dataset.revealed = next ? 'true' : 'false';
+      syncClozeBars(clozeBtn.closest(CLOZE_CONTAINER_SELECTOR) ?? document);
       return;
     }
 

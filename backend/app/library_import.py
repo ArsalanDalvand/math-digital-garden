@@ -18,6 +18,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.ggb_archive import sanitize_ggb_archive
 from backend.app.library_models import LibraryItem, LibraryRevision
 from backend.app.workspace import digest
 
@@ -267,8 +268,18 @@ def extract_zip_archive(zip_bytes: bytes, dest_dir: str) -> int:
                     ext = os.path.splitext(info.filename)[1].lower()
                     if ext in ALLOWED_EXTENSIONS or ext == "":
                         os.makedirs(os.path.dirname(target_path), exist_ok=True)
-                        with zf.open(info) as src, open(target_path, "wb") as dst:
-                            shutil.copyfileobj(src, dst)
+                        if ext == ".ggb":
+                            with zf.open(info) as src:
+                                raw_ggb = src.read()
+                            try:
+                                clean_ggb = sanitize_ggb_archive(raw_ggb)
+                            except ValueError as exc:
+                                raise HTTPException(422, str(exc)) from None
+                            with open(target_path, "wb") as dst:
+                                dst.write(clean_ggb)
+                        else:
+                            with zf.open(info) as src, open(target_path, "wb") as dst:
+                                shutil.copyfileobj(src, dst)
                         file_count += 1
     except zipfile.BadZipFile:
         raise HTTPException(400, "فایل آپلودشده یک فایل زیپ معتبر نیست.") from None

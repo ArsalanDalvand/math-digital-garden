@@ -25,6 +25,7 @@ from backend.app.discovery import router as discovery_router
 from backend.app.library import router as library_router
 from backend.app.models import CanonicalNote
 from backend.app.rag import router as rag_router
+from backend.app.study_sync import router as study_sync_router
 from backend.app.workspace import limiter
 from backend.app.workspace import router as workspace_router
 
@@ -204,6 +205,7 @@ app.include_router(workspace_router)
 app.include_router(account_router)
 app.include_router(library_router)
 app.include_router(discovery_router)
+app.include_router(study_sync_router)
 
 
 @app.middleware("http")
@@ -220,6 +222,7 @@ async def private_cache_control(
                 "/api/workspace",
                 "/api/proposals",
                 "/api/review",
+                "/api/study",
                 "/api/ai",
             )
         )

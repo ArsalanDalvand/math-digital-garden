@@ -12,8 +12,7 @@ test.describe('Workspace note controls and reading settings', () => {
     await summary.click();
 
     await expect(page.locator('.reading-settings')).toHaveAttribute('open', '');
-    const widthSelect = page.locator('[data-reading-setting="width"]');
-    await widthSelect.selectOption('960');
+    await page.locator('[data-width-choice="960"]').click();
 
     const appliedWidth = await page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--reading-width').trim(),

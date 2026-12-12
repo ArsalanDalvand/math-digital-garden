@@ -54,6 +54,47 @@
   /* Scrollbars */
   --scrollbar-thumb: oklch(0.3 0 0 / 0.18);
   --scrollbar-thumb-hover: oklch(0.3 0 0 / 0.34);
+}
+
+:root[data-theme='light'][data-reading-surface='sepia'] {
+  color-scheme: light;
+
+  --background: oklch(0.962 0.016 82);
+  --foreground: oklch(0.24 0.018 65);
+  --card: oklch(0.976 0.014 82);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.978 0.014 82);
+  --popover-foreground: var(--foreground);
+
+  --primary: oklch(0.47 0.14 252);
+  --primary-foreground: oklch(1 0 0);
+  --primary-hover: oklch(0.41 0.15 252);
+  --primary-soft: oklch(0.925 0.026 250);
+  --primary-text: oklch(0.41 0.14 252);
+
+  --secondary: oklch(0.942 0.018 80);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.936 0.018 80);
+  --muted-foreground: oklch(0.45 0.018 68);
+  --accent: oklch(0.922 0.02 78);
+  --accent-foreground: var(--foreground);
+
+  --surface: oklch(0.976 0.014 82);
+  --surface-nav: oklch(0.968 0.016 82);
+  --surface-sidebar: oklch(0.946 0.018 80);
+  --surface-subtle: oklch(0.936 0.018 80);
+  --surface-hover: oklch(0.914 0.02 78);
+  --surface-active: oklch(0.89 0.022 78);
+  --surface-elevated: oklch(0.976 0.014 82 / 0.95);
+
+  --border: oklch(0.865 0.02 78);
+  --border-strong: oklch(0.76 0.024 72);
+  --input: var(--border);
+  --selection: oklch(0.9 0.035 80);
+}
+
+:root,
+:root[data-theme='light'] {
 
   /* Layout & typography scale */
   --space-1: 4px;
@@ -77,7 +118,7 @@
   --reading-size: 19px;
   --reading-leading: 2;
   --control-height: 44px;
-  --header-height: 58px;
+  --header-height: 52px;
 
   --font-reading: 'Vazirmatn', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;

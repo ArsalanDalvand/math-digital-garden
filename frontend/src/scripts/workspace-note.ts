@@ -5,7 +5,6 @@ import {
   imageBlocks,
   inlinePreview,
   readOnlyExtension,
-  tables,
   wikiLinks,
 } from '@atomic-editor/editor';
 import { parse } from 'yaml';
@@ -14,11 +13,16 @@ import { bindEditorToolbar } from './editor-toolbar';
 import { getSession } from './session';
 import { showToast } from './toast';
 import '@atomic-editor/editor/styles.css';
+import { type CompletionContext, autocompletion, startCompletion } from '@codemirror/autocomplete';
 import type { MergeView as CodeMirrorMergeView } from '@codemirror/merge';
 import { Compartment, StateEffect } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import { atomicMath } from '../lib/atomic-math';
+import { atomicMathExtension } from '../lib/atomic-math';
 import { blockPreview } from '../lib/block-preview';
+import { rtlLineDirectionExtension, tableKeymap } from '../lib/editor-rtl-and-tables';
+import { umkoSlashCompletion } from '../lib/editor-slash-commands';
+import { lintUmkoMarkdown } from '../lib/editor-umko-lint';
+import { patchExistingLabPreview } from '../lib/geogebra/lab-controller';
 import { preferredVersion } from '../lib/default-version.mjs';
 import { countWordsAndChars, detectRebaseNeeded, summarizeDiffStats } from '../lib/editor-sync.mjs';
 import {
@@ -36,14 +40,17 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-workspace-note]
   const libraryId = root.dataset.libraryId;
   const toolbar = root.querySelector<HTMLElement>('[data-editor-toolbar]')!;
   const splitButton = toolbar.querySelector<HTMLButtonElement>('[data-toolbar-split]');
+  const sourceModeButton = toolbar.querySelector<HTMLButtonElement>('[data-toolbar-source-mode]');
   let disposeToolbar: (() => void) | undefined;
   let identity: string | undefined;
   let identityEpoch = 0;
   let fixedToolbar = true;
   let splitEnabled = false;
+  let sourceModeEnabled = false;
   try {
     fixedToolbar = localStorage.getItem('garden-fixed-toolbar') !== 'false';
     splitEnabled = localStorage.getItem('garden-editor-split') === 'true';
+    sourceModeEnabled = localStorage.getItem('garden-editor-mode') === 'source';
   } catch {}
 
   const panel = root.querySelector<HTMLElement>('[data-editor-panel]')!;
@@ -59,11 +66,15 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-workspace-note]
 
   const updateToolbar = () => {
     const editing = root.classList.contains('is-editing');
+    const splitActive = editing && splitEnabled;
     toolbar.hidden = !editing;
     toolbar.dataset.sticky = String(fixedToolbar);
     if (splitButton) splitButton.setAttribute('aria-pressed', String(splitEnabled));
-    editorGrid.dataset.editorLayout = editing && splitEnabled ? 'split' : 'single';
-    livePreviewPane.hidden = !(editing && splitEnabled);
+    if (sourceModeButton) sourceModeButton.setAttribute('aria-pressed', String(sourceModeEnabled));
+    editorGrid.dataset.editorLayout = splitActive ? 'split' : 'single';
+    livePreviewPane.hidden = !splitActive;
+    document.body.classList.toggle('is-note-editing', editing);
+    document.body.classList.toggle('editor-split-active', splitActive);
   };
 
   document.addEventListener('garden:preferences', (event) => {
@@ -106,7 +117,11 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-workspace-note]
   };
 
   const mode = new Compartment();
+  const previewMode = new Compartment();
   let view: EditorView | undefined;
+  let scrollIntoViewEffect:
+    | ((pos: number, opts?: { y?: 'center' | 'nearest' | 'start' | 'end' }) => StateEffect<unknown>)
+    | undefined;
   let mergeView: CodeMirrorMergeView | undefined;
   let mergeMode: 'conflict' | 'rebase' | null = null;
   let mergeRemoteHash = '';
@@ -270,8 +285,23 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-workspace-note]
     const epoch = identityEpoch;
     splitTimer = setTimeout(() => {
       void previewHtml(snapshot)
-        .then((html) => {
+        .then(async (html) => {
           if (seq !== splitPreviewSeq || epoch !== identityEpoch || !livePreviewBody.isConnected) return;
+          const activeFigs = Array.from(
+            livePreviewBody.querySelectorAll<HTMLElement>('[data-geogebra-id][data-geogebra-loaded="ready"]'),
+          );
+          if (activeFigs.length === 1) {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const nextFigs = doc.querySelectorAll<HTMLElement>('[data-geogebra-id]');
+            const liveFig = activeFigs[0];
+            if (nextFigs.length === 1 && nextFigs[0].dataset.geogebraId === liveFig.dataset.geogebraId) {
+              const nextCfg = nextFigs[0].getAttribute('data-geogebra') || '';
+              if (nextCfg && (await patchExistingLabPreview(liveFig, nextCfg))) {
+                if (livePreviewState) livePreviewState.textContent = 'به‌روز (زنده)';
+                return;
+              }
+            }
+          }
           livePreviewBody.innerHTML = html;
           if (livePreviewState) livePreviewState.textContent = 'به‌روز';
         })
@@ -417,7 +447,7 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-workspace-note]
       const sharedExt = [
         markdown(),
         EditorView.lineWrapping,
-        EditorView.perLineTextDirection.of(true),
+        rtlLineDirectionExtension,
       ];
       mergeView = new MergeView({
         parent: mergeHost,
@@ -592,6 +622,81 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-workspace-note]
   }
   splitButton?.addEventListener('click', toggleSplitPreview);
 
+  const createWikiLinks = () =>
+    wikiLinks({
+      openOnClick: false,
+      resolve: async (target) => {
+        const list = await ensureLinks();
+        const n = resolveLink(target, list);
+        return n ? { target, label: n.title, status: 'resolved' } : null;
+      },
+      onOpen: (target) => {
+        const n = resolveLink(target);
+        if (n) location.href = '/notes/' + encodeURIComponent(n.slug);
+      },
+    });
+
+  const inlinePreviewBundle = () =>
+    sourceModeEnabled
+      ? [atomicMathExtension(true)]
+      : [
+          inlinePreview(),
+          imageBlocks(),
+          createWikiLinks(),
+          atomicMathExtension(false),
+          blockPreview(previewHtml),
+        ];
+
+  sourceModeButton?.addEventListener('click', () => {
+    sourceModeEnabled = !sourceModeEnabled;
+    try {
+      localStorage.setItem('garden-editor-mode', sourceModeEnabled ? 'source' : 'inline');
+    } catch {}
+    updateToolbar();
+    if (view) {
+      const head = view.state.selection.main.head;
+      const effects: StateEffect<unknown>[] = [previewMode.reconfigure(inlinePreviewBundle())];
+      if (scrollIntoViewEffect) effects.push(scrollIntoViewEffect(head, { y: 'center' }));
+      view.dispatch({ effects, scrollIntoView: true });
+      view.focus();
+      requestAnimationFrame(() => {
+        if (!view) return;
+        view.requestMeasure();
+        if (scrollIntoViewEffect) {
+          view.dispatch({ effects: scrollIntoViewEffect(head, { y: 'center' }) });
+        }
+      });
+    }
+  });
+
+  // Proportional scroll sync for desktop split preview
+  let syncScrollRaf = 0;
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (
+        !root.classList.contains('is-editing') ||
+        !splitEnabled ||
+        livePreviewPane.hidden ||
+        !window.matchMedia('(min-width: 901px)').matches
+      ) {
+        return;
+      }
+      if (syncScrollRaf) return;
+      syncScrollRaf = requestAnimationFrame(() => {
+        syncScrollRaf = 0;
+        const sourcePane = editorGrid.querySelector<HTMLElement>('.editor-source-pane');
+        if (!sourcePane) return;
+        const rect = sourcePane.getBoundingClientRect();
+        const scrollable = Math.max(1, rect.height - window.innerHeight * 0.6);
+        const fraction = Math.max(0, Math.min(1, -rect.top / scrollable));
+        const previewMax = Math.max(0, livePreviewPane.scrollHeight - livePreviewPane.clientHeight);
+        livePreviewPane.scrollTop = fraction * previewMax;
+      });
+    },
+    { passive: true },
+  );
+
   const showReading = async () => {
     if (!view || !root.classList.contains('is-editing') || viewButton.disabled) return;
     viewButton.disabled = true;
@@ -709,6 +814,7 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-workspace-note]
         { Table, TaskList },
       ] = await editorModules;
       if (epoch !== identityEpoch) return;
+      scrollIntoViewEffect = EditorView.scrollIntoView;
       MathfieldElement.fontsDirectory = '/mathlive/fonts';
       MathfieldElement.soundsDirectory = null;
       const math = new MathfieldElement();
@@ -726,38 +832,75 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-workspace-note]
       };
       frontmatter = splitEditorMarkdown(raw).frontmatter;
       previews.prepare(raw);
+      const lintBar = root.querySelector<HTMLElement>('[data-editor-lint-bar]');
+      let lintTimer: ReturnType<typeof setTimeout> | undefined;
+      const refreshLintBar = (docText: string) => {
+        if (!lintBar) return;
+        const diags = lintUmkoMarkdown(docText);
+        lintBar.replaceChildren();
+        if (diags.length === 0) {
+          const ok = document.createElement('span');
+          ok.className = 'editor-lint-ok';
+          ok.textContent = 'بدون خطای UMKO ✓';
+          lintBar.append(ok);
+          return;
+        }
+        for (const diag of diags.slice(0, 3)) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `editor-lint-badge is-${diag.severity}`;
+          btn.dataset.lintLine = String(diag.line);
+          btn.dataset.lintCode = diag.code;
+          btn.textContent = diag.message;
+          btn.addEventListener('click', () => {
+            if (!view) return;
+            const lineInfo = view.state.doc.line(
+              Math.max(1, Math.min(diag.line, view.state.doc.lines)),
+            );
+            view.dispatch({
+              selection: { anchor: lineInfo.from },
+              scrollIntoView: true,
+            });
+            view.focus();
+          });
+          lintBar.append(btn);
+        }
+      };
+      const wikiLinkCompletionSource = async (context: CompletionContext) => {
+        const match = context.matchBefore(/\[\[[^\]\n|]*$/);
+        if (!match || (match.from === match.to && !context.explicit)) return null;
+        const q = match.text.slice(2);
+        const items = (await ensureLinks()).filter((n) => n.title.includes(q)).slice(0, 10);
+        if (context.aborted || items.length === 0) return null;
+        return {
+          from: match.from + 2,
+          to: context.pos,
+          options: items.map((n) => ({
+            label: n.title,
+            apply: `${n.title}]]`,
+            type: 'text',
+          })),
+          validFor: /^[^\]\n|]*$/,
+        };
+      };
       view = new EditorView({
         parent: root.querySelector('[data-editor]')!,
         doc: raw.slice(frontmatter.length),
         extensions: [
           basicSetup,
           markdown({ base: markdownLanguage, extensions: [Table, TaskList, highlightMarkdown] }),
+          autocompletion({
+            activateOnTyping: true,
+            icons: false,
+            override: [wikiLinkCompletionSource, umkoSlashCompletion],
+          }),
           atomicEditorTheme,
           atomicMarkdownSyntax,
-          inlinePreview(),
-          imageBlocks(),
-          tables(),
-          wikiLinks({
-            resolve: async (target) => {
-              const list = await ensureLinks();
-              const n = resolveLink(target, list);
-              return n ? { target, label: n.title, status: 'resolved' } : null;
-            },
-            suggest: async (q) =>
-              (await ensureLinks())
-                .filter((n) => n.title.includes(q))
-                .slice(0, 10)
-                .map((n) => ({ target: n.title, label: n.title })),
-            onOpen: (target) => {
-              const n = resolveLink(target);
-              if (n) location.href = '/notes/' + encodeURIComponent(n.slug);
-            },
-          }),
-          atomicMath,
-          blockPreview(previewHtml),
+          previewMode.of(inlinePreviewBundle()),
           mode.of(readOnlyExtension(false)),
           EditorView.lineWrapping,
-          EditorView.perLineTextDirection.of(true),
+          rtlLineDirectionExtension,
+          tableKeymap,
           EditorState.tabSize.of(2),
           EditorView.contentAttributes.of({ 'aria-label': 'متن خام Markdown', dir: 'rtl' }),
           EditorView.updateListener.of((update) => {
@@ -774,6 +917,16 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-workspace-note]
             context(root.querySelector<HTMLElement>('[data-editor]')!, 'personal', raw, hash, true);
             say('تغییرات ذخیره‌نشده');
             scheduleSplitPreview();
+            clearTimeout(lintTimer);
+            const currentDoc = update.state.doc.toString();
+            lintTimer = setTimeout(() => refreshLintBar(currentDoc), 220);
+            const headPos = update.state.selection.main.head;
+            const headLine = update.state.doc.lineAt(headPos);
+            const beforeCursor = headLine.text.slice(0, headPos - headLine.from);
+            if (/(?:^|\s)\/[a-zA-Z0-9_-]*$/.test(beforeCursor)) {
+              const targetView = update.view;
+              setTimeout(() => startCompletion(targetView), 20);
+            }
             clearTimeout(timer);
             if (!stopped) {
               timer = setTimeout(() => {
@@ -782,6 +935,19 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-workspace-note]
             }
           }),
         ],
+      });
+
+      refreshLintBar(view.state.doc.toString());
+
+      window.addEventListener('garden:editor-insert-snippet', (ev) => {
+        const snippet = (ev as CustomEvent<{ snippet?: string }>).detail?.snippet;
+        if (!snippet || !view || !root.classList.contains('is-editing')) return;
+        const { from, to } = view.state.selection.main;
+        view.dispatch({
+          changes: { from, to, insert: snippet },
+          selection: { anchor: from + snippet.length },
+        });
+        view.focus();
       });
 
       view.dispatch({ effects: StateEffect.appendConfig.of(inlineMathLive) });
@@ -1045,10 +1211,6 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-workspace-note]
         event.preventDefault();
         if (editing) void showReading().catch(handle);
         else document.querySelector<HTMLButtonElement>('[data-edit]')!.click();
-      } else if (event.key === 'Escape' && editing && inEditor) {
-        if (view?.dom.querySelector('.cm-tooltip-autocomplete,.cm-search')) return;
-        event.preventDefault();
-        void showReading().catch(handle);
       } else if (event.key === 'i' && !editing && !typing && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         document.querySelector<HTMLButtonElement>('[data-edit]')!.click();
@@ -1144,6 +1306,7 @@ for (const root of document.querySelectorAll<HTMLElement>('[data-workspace-note]
     panel.hidden = true;
     toolbar.hidden = true;
     syncBanner.hidden = true;
+    document.body.classList.remove('is-note-editing', 'editor-split-active');
     location.reload();
   });
 

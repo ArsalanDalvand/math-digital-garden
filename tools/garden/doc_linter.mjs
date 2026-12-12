@@ -28,7 +28,7 @@ async function loadFrontendPkg(name) {
   return import(pathToFileURL(frontendRequire.resolve(name)).href);
 }
 
-const [{ unified }, { default: remarkParse }, { default: remarkGfm }, { default: remarkMath }, { visit }, katexMod, yamlMod, obsidianPlugins, jupyterMod] =
+const [{ unified }, { default: remarkParse }, { default: remarkGfm }, { default: remarkMath }, { visit }, katexMod, yamlMod, obsidianPlugins, jupyterMod, ggbLintMod] =
   await Promise.all([
     loadFrontendPkg('unified'),
     loadFrontendPkg('remark-parse'),
@@ -39,12 +39,14 @@ const [{ unified }, { default: remarkParse }, { default: remarkGfm }, { default:
     loadFrontendPkg('yaml'),
     import(pathToFileURL(path.join(FRONTEND_DIR, 'src/lib/obsidian-plugins.mjs')).href),
     import(pathToFileURL(path.join(FRONTEND_DIR, 'src/lib/jupyter.mjs')).href),
+    import(pathToFileURL(path.join(FRONTEND_DIR, 'src/lib/geogebra/geogebra-lint.mjs')).href),
   ]);
 
 const katex = katexMod.default ?? katexMod;
 const yaml = yamlMod.default ?? yamlMod;
-const { parseGeoGebra } = obsidianPlugins;
+const { parseGeoGebra, parseMathPlot } = obsidianPlugins;
 const { parseJupyterNotebook, extractNotebookMeta } = jupyterMod;
+const { lintGeoGebraBlocks } = ggbLintMod;
 
 // ---------------------------------------------------------------------------
 // Constants & Shared Regexes
@@ -921,9 +923,9 @@ export function lintMarkdownDocument(raw, { relPath = '<memory>', vaultRoot = nu
           line,
           message: `Obsidian-only block \`\`\`${lang}\`\`\` is forbidden on website`,
         });
-      } else if (lang === 'geogebra' || lang === 'ggb') {
+      } else if (lang === 'geogebra' || lang === 'ggb' || lang === 'mathplot') {
         try {
-          const parsed = parseGeoGebra(code);
+          const parsed = lang === 'mathplot' ? parseMathPlot(code) : parseGeoGebra(code);
           if (parsed?.id) labIds.add(String(parsed.id));
           if (parsed?.filename && vaultRoot && !isTemplate) {
             const cleanFilename = path.basename(parsed.filename);
@@ -1065,6 +1067,21 @@ export function lintMarkdownDocument(raw, { relPath = '<memory>', vaultRoot = nu
           message: `Inline :param references unknown lab id "${pb.lab}" (declared labs: ${[...labIds].join(', ')})`,
         });
       }
+    }
+    for (const ggbExtra of lintGeoGebraBlocks(fm.body, {
+      baseLine: bodyLineOffset,
+      checkParamRefs: true,
+    })) {
+      if (ggbExtra.code === 'GGB-001' || (ggbExtra.code === 'GGB-005' && ggbExtra.message.includes('ناموجود') && labIds.size > 0)) {
+        // Avoid duplicating GGB-001 (handled above) and LAB-001 (missing lab)
+        continue;
+      }
+      issues.push({
+        rule: ggbExtra.code,
+        severity: ggbExtra.severity,
+        line: ggbExtra.line,
+        message: ggbExtra.message,
+      });
     }
   }
 

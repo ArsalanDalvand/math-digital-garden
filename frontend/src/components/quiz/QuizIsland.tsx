@@ -1,5 +1,13 @@
-import { AlertTriangle, CheckCircle2, Clock, HelpCircle, RotateCcw, Sparkles, XCircle } from 'lucide-react';
+import { AlertTriangle, BarChart3, CheckCircle2, Clock, HelpCircle, RotateCcw, Sparkles, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import {
+  CBM_STATS_STORAGE_KEY,
+  type CbmCalibrationSummary,
+  type CbmConfidence,
+  parseCbmStatsStore,
+  recordCbmAttempt,
+  summarizeCbmCalibration,
+} from '../../lib/cbm-stats';
 
 export interface QuizPitfallRef {
   uid: string;
@@ -70,6 +78,39 @@ export default function QuizIsland({ quiz }: { quiz: QuizPayload }) {
   const [remainingSec, setRemainingSec] = useState<number>(quiz.timeSec ?? 60);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [tier2Selected, setTier2Selected] = useState<number | null>(null);
+  const [calibration, setCalibration] = useState<CbmCalibrationSummary>(() => {
+    try {
+      const raw =
+        typeof window !== 'undefined' ? window.localStorage.getItem(CBM_STATS_STORAGE_KEY) : null;
+      return summarizeCbmCalibration(parseCbmStatsStore(raw));
+    } catch {
+      return summarizeCbmCalibration({ attempts: {} });
+    }
+  });
+
+  useEffect(() => {
+    const syncCalibration = () => {
+      try {
+        const raw = window.localStorage.getItem(CBM_STATS_STORAGE_KEY);
+        setCalibration(summarizeCbmCalibration(parseCbmStatsStore(raw)));
+      } catch {}
+    };
+    window.addEventListener('garden:cbm-updated', syncCalibration);
+    return () => window.removeEventListener('garden:cbm-updated', syncCalibration);
+  }, []);
+
+  const persistCbmOutcome = (usedConfidence: CbmConfidence, isCorrect: boolean) => {
+    if (!quiz.cbm) return;
+    try {
+      const current = parseCbmStatsStore(window.localStorage.getItem(CBM_STATS_STORAGE_KEY));
+      const next = recordCbmAttempt(current, quiz.id, usedConfidence, isCorrect);
+      window.localStorage.setItem(CBM_STATS_STORAGE_KEY, JSON.stringify(next));
+      setCalibration(summarizeCbmCalibration(next));
+      window.dispatchEvent(new CustomEvent('garden:cbm-updated'));
+    } catch {
+      // Ignore storage failures cleanly
+    }
+  };
 
   useEffect(() => {
     if (revealed) return;
@@ -84,6 +125,7 @@ export default function QuizIsland({ quiz }: { quiz: QuizPayload }) {
 
   const handleSelectOption = (idx: number) => {
     if (revealed) return;
+    const effectiveConfidence: ConfidenceLevel = confidence ?? 'medium';
     if (quiz.cbm && !confidence) {
       setConfidence('medium');
     }
@@ -95,6 +137,7 @@ export default function QuizIsland({ quiz }: { quiz: QuizPayload }) {
     if (opt.correct) {
       setNudgeAttemptIndex(null);
       setRevealed(true);
+      persistCbmOutcome(effectiveConfidence, true);
       return;
     }
 
@@ -105,6 +148,7 @@ export default function QuizIsland({ quiz }: { quiz: QuizPayload }) {
     }
 
     setRevealed(true);
+    persistCbmOutcome(effectiveConfidence, false);
   };
 
   const handleReset = () => {
@@ -244,7 +288,10 @@ export default function QuizIsland({ quiz }: { quiz: QuizPayload }) {
             <button
               type="button"
               className="umko-quiz-action-btn"
-              onClick={() => setRevealed(true)}
+              onClick={() => {
+                setRevealed(true);
+                persistCbmOutcome(confidence ?? 'medium', false);
+              }}
             >
               نمایش پاسخ کامل
             </button>
@@ -270,6 +317,45 @@ export default function QuizIsland({ quiz }: { quiz: QuizPayload }) {
           </div>
 
           {cbmNote && <p>{cbmNote}</p>}
+
+          {quiz.cbm && calibration.totalAttempts > 0 && (
+            <div className="mt-2 rounded-lg border border-border bg-background/70 p-2.5 text-xs" data-cbm-calibration>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 font-semibold">
+                <span className="inline-flex items-center gap-1.5">
+                  <BarChart3 size={14} aria-hidden="true" />
+                  <span>نمودار کالیبراسیون اطمینان (CBM)</span>
+                </span>
+                <span dir="ltr">
+                  Score: {calibration.totalScore} ({calibration.totalAttempts} quiz
+                  {calibration.totalAttempts === 1 ? '' : 'zes'})
+                </span>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                {CONFIDENCE_LABELS.map((lvl) => {
+                  const b = calibration.buckets[lvl.key];
+                  return (
+                    <div key={lvl.key} className="grid grid-cols-[88px_1fr_54px] items-center gap-2">
+                      <span className="text-muted-foreground">{lvl.label}</span>
+                      <div className="h-2 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-primary transition-all"
+                          style={{ width: `${b.total > 0 ? Math.max(4, b.accuracyPct) : 0}%` }}
+                        />
+                      </div>
+                      <span dir="ltr" className="text-end font-mono text-[11px]">
+                        {b.total > 0 ? `${b.accuracyPct}%` : '—'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              {calibration.overconfidentCount > 0 && (
+                <p className="mt-1.5 mb-0 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                  هشدار بیش‌اطمینانی: {calibration.overconfidentCount.toLocaleString('fa-IR')} خطا با سطح اطمینان زیاد ثبت شده است.
+                </p>
+              )}
+            </div>
+          )}
 
           {selectedOption.feedbackHtml && (
             <div>

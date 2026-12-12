@@ -2,8 +2,12 @@
 
 import argparse
 import asyncio
+import io
 import json
 import re
+import subprocess
+import sys
+import zipfile
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -18,6 +22,7 @@ from sqlalchemy.dialects.postgresql import insert
 from backend.app.config import settings
 from backend.app.content_sync import atomic_bytes
 from backend.app.database import get_session
+from backend.app.ggb_archive import sanitize_ggb_archive
 from backend.app.knowledge_schema import extract_frontmatter
 from backend.app.library_models import LibraryAttachment
 from backend.app.models import CanonicalNote, ChangeProposal, User
@@ -631,8 +636,11 @@ def copy_assets(root: Path, update: bool = False) -> int:
         if any(p.is_symlink() for p in [destination, *destination.parents]):
             raise ValueError("Asset destination contains a symlink")
         data = path.read_bytes()
-        if path.suffix.lower() == ".ggb" and len(data) > 5_000_000:
-            raise ValueError("GeoGebra file exceeds the supported size")
+        if path.suffix.lower() == ".ggb":
+            if len(data) > 5_000_000:
+                raise ValueError("GeoGebra file exceeds the supported size")
+            if zipfile.is_zipfile(io.BytesIO(data)):
+                data = sanitize_ggb_archive(data)
         if destination.exists() and destination.read_bytes() != data:
             if not update:
                 raise ValueError("Existing asset differs; import will not overwrite it")
@@ -652,7 +660,38 @@ def copy_assets(root: Path, update: bool = False) -> int:
     return count
 
 
+def verify_vault_labs(root: Path) -> None:
+    """Run pre-publish GeoGebra compiler on `root`; raise ValueError if any lab fails."""
+    repo_root = Path(__file__).resolve().parents[2]
+    compiler = repo_root / "tools" / "garden" / "compile_labs.mjs"
+    if not compiler.exists():
+        raise ValueError(f"GeoGebra compiler not found at {compiler}")
+    proc = subprocess.run(
+        ["node", str(compiler), str(root), "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        summary = (proc.stderr or proc.stdout or "").strip()
+        try:
+            data = json.loads(proc.stdout)
+            errs = [d for d in data.get("diagnostics", []) if d.get("severity") == "error"]
+            if errs:
+                lines = [
+                    f"  - {e.get('file')}:{e.get('line')} ({e.get('labId')}): {e.get('message')}"
+                    for e in errs[:10]
+                ]
+                summary = "\n".join(lines)
+        except Exception:
+            pass
+        print(f"Pre-publish GeoGebra verification failed:\n{summary}", file=sys.stderr)
+        raise ValueError("Pre-publish GeoGebra lab compilation failed")
+
+
 async def run(args: argparse.Namespace) -> None:
+    if args.command == "import-vault" and getattr(args, "verify_labs", False):
+        verify_vault_labs(Path(args.path))
     async with asynccontextmanager(get_session)() as db:
         if args.command == "import-vault":
             root = Path(args.path)
@@ -826,6 +865,11 @@ def main() -> None:
         "--update",
         action="store_true",
         help="Update existing canonical notes and vault assets in place",
+    )
+    importer.add_argument(
+        "--verify-labs",
+        action="store_true",
+        help="Run pre-publish GeoGebra compiler across the vault before mutating the database",
     )
     role = sub.add_parser("set-role")
     role.add_argument("email")

@@ -1,8 +1,8 @@
 import { assertNoHorizontalOverflow, expect, test } from './fixtures.ts';
 
 const NOTE_PRIMARY = process.env.E2E_NOTE_URL || '/notes/axler-2d7afb5de78c939e';
-const NOTE_ROADMAP = '/notes/axler-a354fd365fa3e3ed';
-const NOTE_WIDE_TABLES = '/notes/axler-5818b1e09c3557c7';
+const NOTE_ROADMAP = process.env.E2E_ROADMAP_URL || '/notes/axler-a354fd365fa3e3ed';
+const NOTE_WIDE_TABLES = process.env.E2E_WIDE_TABLES_URL || '/notes/axler-5818b1e09c3557c7';
 
 test.describe('Phase B: Reader UX, Toolbar, Sidebar, Callouts, Tables & Hover Previews', () => {
   test('renders single status, KaTeX slogan, localized UMKO relations, pager, opaque popovers & guest toast CTAs with zero 401s', async ({
@@ -81,6 +81,11 @@ test.describe('Phase B: Reader UX, Toolbar, Sidebar, Callouts, Tables & Hover Pr
     expect(mathScaleVar).toBe('1.20');
     await expect(readingPanel.locator('[data-reading-output="mathScale"]')).toContainText('۱۲۰٪');
 
+    await page.keyboard.press('Escape');
+    await expect(readingPanel).not.toBeVisible();
+
+    // Desktop hides redundant .note-outline when tools rail is open; collapse tools to reveal .note-outline
+    await page.locator('[data-tools-toggle]').click();
     await page.locator('.note-outline > summary').click();
     const outlinePanel = page.locator('.note-outline-panel');
     await expect(outlinePanel).toBeVisible();
@@ -91,6 +96,7 @@ test.describe('Phase B: Reader UX, Toolbar, Sidebar, Callouts, Tables & Hover Pr
     }
     await page.keyboard.press('Escape');
     await expect(outlinePanel).not.toBeVisible();
+    await page.locator('[data-tools-toggle]').click();
 
     // 6. More menu hides auth-only items & has no raw 🔄 emoji or invisible/square icons
     await page.locator('[data-more-toggle]').click();
@@ -127,7 +133,7 @@ test.describe('Phase B: Reader UX, Toolbar, Sidebar, Callouts, Tables & Hover Pr
     const response = await page.goto(NOTE_PRIMARY);
     expect(response?.status()).toBe(200);
 
-    const previewableLinks = page.locator('#main a[data-note-preview]');
+    const previewableLinks = page.locator('#main a[data-note-preview]:visible');
     const count = await previewableLinks.count();
     test.skip(count === 0, 'No internal previewable wikilinks on fixture note');
 

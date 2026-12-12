@@ -1,5 +1,6 @@
 import { ArrowDown, Route, Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { estimatePathReadingMinutes } from '../../lib/graph/frontier.ts';
 import { toPersianDigits } from '../../lib/graph/schema.ts';
 import type { ShortestPathResult, SitemapEntry } from '../../lib/graph/types.ts';
 import { NodeShapeGlyph } from './NodeShapeGlyph.tsx';
@@ -99,7 +100,17 @@ export function GraphBridgePanel({
           {shortestPath.found ? (
             <>
               <div className="kg-bridge-meta">
-                کوتاه‌ترین مسیر استنتاجی ({toPersianDigits(shortestPath.steps.length)} گام)
+                <span>
+                  کوتاه‌ترین مسیر استنتاجی ({toPersianDigits(shortestPath.steps.length)} گام)
+                </span>
+                <span className="kg-path-time-badge" data-bridge-path-time>
+                  {' '}
+                  · حدود{' '}
+                  {toPersianDigits(
+                    estimatePathReadingMinutes(shortestPath.steps).totalMinutes,
+                  )}{' '}
+                  دقیقه
+                </span>
               </div>
               <ol className="kg-bridge-steps">
                 {shortestPath.steps.map((step, idx) => (

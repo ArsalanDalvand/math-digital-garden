@@ -20,6 +20,7 @@ import {
   computeEnhancedDagLayout,
   getPedagogicalTier,
 } from './dag-layout.ts';
+import { computeLearningFrontier, type FrontierSummary } from './frontier.ts';
 import { findMissingPrerequisites } from './mastery.ts';
 import {
   computeNeighborSummary,
@@ -85,6 +86,7 @@ export interface EngineCallbacks {
   onOverflowClusterClick?: (category?: 'prerequisites' | 'dependents' | 'children') => void;
   onShortestPathChange?: (path: ShortestPathResult | null) => void;
   onTheoremAnatomyChange?: (anatomy: TheoremAnatomyResult | null) => void;
+  onFrontierChange?: (frontier: FrontierSummary) => void;
 }
 
 export interface EngineStatePatch extends Partial<GraphConfig> {
@@ -95,6 +97,7 @@ export interface EngineStatePatch extends Partial<GraphConfig> {
   selectedNodeId?: string | null;
   pivotSlug?: string | null;
   masteryMap?: MasteryMap;
+  readStudySlugs?: string[];
   bridgeTargetId?: string | null;
   safeArea?: Partial<SafeAreaInsets>;
 }
@@ -241,6 +244,12 @@ export class KnowledgeGraphEngine {
   private selectedNodeId: string | null = null;
   private chapterIndexMap = new Map<string, number>();
   private masteryMap: MasteryMap = {};
+  private readStudySlugs: string[] = [];
+  private frontier: FrontierSummary = {
+    statusById: {},
+    counts: { completed: 0, ready: 0, locked: 0 },
+    bestNext: null,
+  };
   private missingPrereqIds = new Set<string>();
   private bridgeTargetId: string | null = null;
   private shortestPath: ShortestPathResult | null = null;
@@ -385,6 +394,7 @@ export class KnowledgeGraphEngine {
     if (patch.activePlaneFilter !== undefined) this.activePlaneFilter = patch.activePlaneFilter;
     if (patch.selectedNodeId !== undefined) this.selectedNodeId = patch.selectedNodeId;
     if (patch.masteryMap !== undefined) this.masteryMap = patch.masteryMap;
+    if (patch.readStudySlugs !== undefined) this.readStudySlugs = patch.readStudySlugs;
     if (patch.bridgeTargetId !== undefined) this.bridgeTargetId = patch.bridgeTargetId;
     if (patch.safeArea !== undefined) {
       this.safeArea = { ...this.safeArea, ...patch.safeArea };
@@ -467,6 +477,10 @@ export class KnowledgeGraphEngine {
       this.masteryMap !== prevMastery
     ) {
       this.recomputePathTrace();
+    }
+
+    if (patch.masteryMap !== undefined || patch.readStudySlugs !== undefined) {
+      this.recomputeFrontier();
     }
 
     if (this.bridgeTargetId !== prevBridgeTarget || this.config.showHubsAndRaw !== prevShowHubs) {
@@ -582,6 +596,19 @@ export class KnowledgeGraphEngine {
 
   private emitSummary() {
     this.callbacks.onSummaryChange?.(this.getNeighborSummary());
+  }
+
+  private recomputeFrontier() {
+    const completed = new Set<string>(this.readStudySlugs);
+    for (const [id, status] of Object.entries(this.masteryMap)) {
+      if (status === 'mastered') completed.add(id);
+    }
+    this.frontier = computeLearningFrontier(this.fullNodes, this.fullLinks, completed);
+    this.callbacks.onFrontierChange?.(this.frontier);
+  }
+
+  public getFrontierSummary(): FrontierSummary {
+    return this.frontier;
   }
 
   private recomputePathTrace() {
@@ -788,6 +815,7 @@ export class KnowledgeGraphEngine {
     this.labelWidthCache.clear();
     this.updateSearchMatches();
     this.recomputePathTrace();
+    this.recomputeFrontier();
     this.recomputeShortestPath();
     this.recomputeTheoremAnatomy();
     this.emitSummary();
@@ -1838,6 +1866,7 @@ export class KnowledgeGraphEngine {
         isDark,
         this.chapterIndexMap,
         this.masteryMap,
+        this.frontier.statusById,
       );
       const semanticZoomFade =
         !hasFilter &&
@@ -1846,13 +1875,20 @@ export class KnowledgeGraphEngine {
         !n.isCurrent &&
         getPedagogicalTier(n.kind) >= 4 &&
         n.degree <= 3;
-      const nodeAlpha = semanticZoomFade
+      const isFrontierLocked =
+        this.config.colorBy === 'frontier' &&
+        this.frontier.statusById[n.id] === 'locked' &&
+        !n.isCurrent &&
+        !isSelected &&
+        !isHovered;
+      const baseAlpha = semanticZoomFade
         ? 0.42
         : isActive
           ? 1
           : this.config.typedOnly && !typedConnectedNodes.has(n.id)
             ? 0.16
             : 1 - 0.82 * this.hoverMix;
+      const nodeAlpha = isFrontierLocked ? Math.min(baseAlpha, 0.32) : baseAlpha;
 
       if ((n.isCurrent || isSelected || isHovered || isEdgeEndpoint) && nodeAlpha > 0.3) {
         traceNodeShapePath(ctx, n.shape, n.x, n.y, r + (isHovered || isSelected ? 6 : 5));

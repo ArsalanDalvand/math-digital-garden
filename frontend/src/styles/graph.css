@@ -1307,3 +1307,55 @@
       z-index: 26;
     }
   }
+
+  .kg-best-next-pill {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-block: 0 0.55rem;
+    padding: 0.32rem 0.6rem;
+    border-radius: 9999px;
+    border: 1px solid color-mix(in oklch, oklch(0.7 0.16 78) 45%, var(--border));
+    background: color-mix(in oklch, oklch(0.75 0.16 78) 11%, var(--surface));
+    color: var(--foreground);
+    font-size: 0.75rem;
+    text-decoration: none;
+    overflow: hidden;
+  }
+
+  .kg-best-next-pill:hover {
+    border-color: oklch(0.68 0.16 78);
+    background: color-mix(in oklch, oklch(0.75 0.16 78) 18%, var(--surface));
+  }
+
+  .kg-best-next-label {
+    font-weight: 700;
+    color: oklch(0.55 0.15 70);
+    white-space: nowrap;
+  }
+
+  :root[data-theme='dark'] .kg-best-next-label {
+    color: oklch(0.8 0.14 78);
+  }
+
+  .kg-best-next-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kg-path-time-bar {
+    margin: 0.35rem 0 0.5rem;
+    padding: 0.35rem 0.55rem;
+    border-radius: 6px;
+    border: 1px dashed var(--border-strong);
+    background: var(--surface-subtle);
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--primary-text);
+  }
+
+  .kg-path-time-badge {
+    font-weight: 600;
+    color: var(--primary-text);
+  }

@@ -3,8 +3,14 @@ import { sanitizeUri } from 'micromark-util-sanitize-uri';
 import rehypeParse from 'rehype-parse';
 import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
-import { renderInlineMathHtml } from '../inline-katex.mjs';
-import { parseGeoGebra, resolveVaultImage } from '../obsidian-plugins.mjs';
+import { renderInlineMathHtml, renderInlineRichMathHtml } from '../inline-katex.mjs';
+import {
+  computeGeoGebraHash,
+  parseGeoGebra,
+  parseMathPlot,
+  resolveVaultImage,
+} from '../obsidian-plugins.mjs';
+import staticLabPosters from '../../data/geogebra-posters.json' with { type: 'json' };
 import { getVaultAssets } from '../vault-assets.mjs';
 
 const explainHtmlParser = unified().use(rehypeParse, { fragment: true });
@@ -444,35 +450,208 @@ export function remarkTypedWikilinks(options = {}) {
               },
             ],
           };
-        } else if (lang === 'geogebra' || lang === 'ggb') {
+        } else if (lang === 'geogebra' || lang === 'ggb' || lang === 'mathplot') {
           try {
-            const config = parseGeoGebra(node.value, vaultAssets);
-            const { caption } = config;
+            const config =
+              lang === 'mathplot'
+                ? parseMathPlot(node.value, vaultAssets)
+                : parseGeoGebra(node.value, vaultAssets);
+            const effectiveLang =
+              noteLang === 'en' || file.data?.umko?.lang === 'en' ? 'en' : 'fa';
+            const hashKey = computeGeoGebraHash(config);
+            const posterMap = /** @type {Record<string, string>} */ (staticLabPosters || {});
+            const resolvedPoster =
+              config.poster ||
+              (config.id ? posterMap[`id:${config.id}`] : undefined) ||
+              posterMap[`hash:${hashKey}`] ||
+              '';
+
+            const playFromFm = Boolean(file.data?.umko?.ggb_play_button);
+            const explainItems = Array.isArray(config.explain)
+              ? config.explain.map((/** @type {any} */ entry) => {
+                  if (typeof entry === 'string') {
+                    return {
+                      text: entry,
+                      textHtml: renderInlineRichMathHtml(entry),
+                    };
+                  }
+                  return {
+                    text: entry.text,
+                    textHtml: renderInlineRichMathHtml(entry.text),
+                    ...(entry.color ? { color: entry.color } : {}),
+                    ...(entry.style ? { style: entry.style } : {}),
+                    ...(entry.tag
+                      ? { tag: entry.tag, tagHtml: renderInlineRichMathHtml(entry.tag) }
+                      : {}),
+                    ...(entry.when ? { when: entry.when } : {}),
+                    ...(entry.set ? { set: entry.set } : {}),
+                  };
+                })
+              : [];
+
+            const enrichedConfig = {
+              ...config,
+              lang: effectiveLang,
+              contentHash: hashKey,
+              ...(resolvedPoster ? { poster: resolvedPoster } : {}),
+              ...(config.playButton === undefined && playFromFm ? { playButton: true } : {}),
+              ...(explainItems.length > 0 ? { explainItems } : {}),
+              ...(Array.isArray(config.controls)
+                ? {
+                    controls: config.controls.map((/** @type {any} */ ctrl) => ({
+                      ...ctrl,
+                      labelHtml: renderInlineRichMathHtml(ctrl.label),
+                      ...(Array.isArray(ctrl.options)
+                        ? {
+                            options: ctrl.options.map((/** @type {any} */ opt) => ({
+                              ...opt,
+                              labelHtml: renderInlineRichMathHtml(String(opt.label)),
+                            })),
+                          }
+                        : {}),
+                    })),
+                  }
+                : {}),
+              ...(Array.isArray(config.readouts)
+                ? {
+                    readouts: config.readouts.map((/** @type {any} */ ro) => ({
+                      ...ro,
+                      labelHtml: renderInlineRichMathHtml(ro.label),
+                      ...(Array.isArray(ro.cases)
+                        ? {
+                            cases: ro.cases.map((/** @type {any} */ cs) => ({
+                              ...cs,
+                              textHtml: renderInlineRichMathHtml(cs.text),
+                            })),
+                          }
+                        : {}),
+                    })),
+                  }
+                : {}),
+              ...(Array.isArray(config.presets)
+                ? {
+                    presets: config.presets.map((/** @type {any} */ p) => ({
+                      ...p,
+                      labelHtml: renderInlineRichMathHtml(p.label),
+                      ...(p.note ? { noteHtml: renderInlineRichMathHtml(p.note) } : {}),
+                    })),
+                  }
+                : {}),
+              ...(config.poe
+                ? {
+                    poe: {
+                      ...config.poe,
+                      promptHtml: renderInlineRichMathHtml(config.poe.prompt),
+                      ...(config.poe.revealNote
+                        ? { revealNoteHtml: renderInlineRichMathHtml(config.poe.revealNote) }
+                        : {}),
+                      ...(Array.isArray(config.poe.options)
+                        ? {
+                            options: config.poe.options.map((/** @type {any} */ o) => ({
+                              ...o,
+                              labelHtml: renderInlineRichMathHtml(o.label),
+                            })),
+                          }
+                        : {}),
+                    },
+                  }
+                : {}),
+              ...(Array.isArray(config.missions)
+                ? {
+                    missions: config.missions.map((/** @type {any} */ m) => ({
+                      ...m,
+                      titleHtml: renderInlineRichMathHtml(m.title),
+                      promptHtml: renderInlineRichMathHtml(m.prompt),
+                      ...(m.success ? { successHtml: renderInlineRichMathHtml(m.success) } : {}),
+                    })),
+                  }
+                : {}),
+            };
+
+            const isMathPlot = enrichedConfig.engine === 'mathplot' || lang === 'mathplot';
+            const attrName = isMathPlot ? 'data-mathplot' : 'data-geogebra';
+            const loadText =
+              effectiveLang === 'en' ? 'Load interactive figure' : 'بارگذاری رسم تعاملی';
+            const sourceLabel = effectiveLang === 'en' ? 'Source code' : 'کد اصلی رسم';
+            const figureProps = {
+              [attrName]: JSON.stringify(enrichedConfig),
+              ...(enrichedConfig.id ? { 'data-geogebra-id': String(enrichedConfig.id) } : {}),
+              ...(resolvedPoster ? { 'data-geogebra-poster': resolvedPoster } : {}),
+              ...(enrichedConfig.summary
+                ? { 'data-geogebra-summary': String(enrichedConfig.summary) }
+                : {}),
+            };
+            const posterNodes = resolvedPoster
+              ? [
+                  {
+                    type: 'element',
+                    tagName: 'img',
+                    properties: {
+                      className: ['geogebra-poster'],
+                      src: resolvedPoster,
+                      alt: String(enrichedConfig.summary || enrichedConfig.caption || ''),
+                      loading: 'lazy',
+                      decoding: 'async',
+                    },
+                    children: [],
+                  },
+                ]
+              : [];
+
             node.data = {
               hName: 'figure',
-              hProperties: { 'data-geogebra': JSON.stringify(config) },
+              hProperties: figureProps,
               hChildren: [
-                { type: 'element', tagName: 'figcaption', properties: {}, children: [{ type: 'text', value: caption }] },
-                { type: 'element', tagName: 'button', properties: { type: 'button' }, children: [{ type: 'text', value: 'بارگذاری رسم تعاملی' }] },
-                { type: 'element', tagName: 'div', properties: { 'data-geogebra-host': '' }, children: [] },
+                {
+                  type: 'element',
+                  tagName: 'figcaption',
+                  properties: {},
+                  children: explainHtmlParser.parse(renderInlineRichMathHtml(config.caption)).children,
+                },
+                ...posterNodes,
+                {
+                  type: 'element',
+                  tagName: 'button',
+                  properties: { type: 'button' },
+                  children: [{ type: 'text', value: loadText }],
+                },
+                {
+                  type: 'element',
+                  tagName: 'div',
+                  properties: { 'data-geogebra-host': '' },
+                  children: [],
+                },
                 {
                   type: 'element',
                   tagName: 'ul',
                   properties: {},
-                  children: config.explain.map((/** @type {string} */ value) => ({
-                    type: 'element',
-                    tagName: 'li',
-                    properties: {},
-                    children: explainHtmlParser.parse(renderInlineMathHtml(value)).children,
-                  })),
+                  children: config.explain.map((/** @type {string | { text: string }} */ value) => {
+                    const rawText = typeof value === 'string' ? value : value.text;
+                    return {
+                      type: 'element',
+                      tagName: 'li',
+                      properties: {},
+                      children: explainHtmlParser.parse(renderInlineRichMathHtml(rawText)).children,
+                    };
+                  }),
                 },
                 {
                   type: 'element',
                   tagName: 'details',
                   properties: {},
                   children: [
-                    { type: 'element', tagName: 'summary', properties: {}, children: [{ type: 'text', value: 'کد اصلی رسم' }] },
-                    { type: 'element', tagName: 'pre', properties: { tabIndex: 0 }, children: [{ type: 'text', value: node.value }] },
+                    {
+                      type: 'element',
+                      tagName: 'summary',
+                      properties: {},
+                      children: [{ type: 'text', value: sourceLabel }],
+                    },
+                    {
+                      type: 'element',
+                      tagName: 'pre',
+                      properties: { tabIndex: 0, dir: 'ltr' },
+                      children: [{ type: 'text', value: node.value }],
+                    },
                   ],
                 },
               ],

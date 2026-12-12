@@ -36,7 +36,16 @@ const kindMeta = Object.fromEntries(
       href: string;
       kind?: string;
       slogan?: string;
+      focused?: boolean;
       html?: string;
+    };
+
+    type PreviewTarget = {
+      slug: string;
+      anchor: string;
+      focus: '' | 'box';
+      samePageId: string;
+      cacheKey: string;
     };
 
     const isTouchPrimary = () =>
@@ -268,13 +277,28 @@ const kindMeta = Object.fromEntries(
       closeTimer = setTimeout(() => hidePreview(false), 180);
     }
 
-    async function showForAnchor(anchor: HTMLAnchorElement, slug: string) {
-      if (isPinned && activeSlug && activeSlug !== slug) return;
+    async function showForAnchor(anchor: HTMLAnchorElement, targetInfo: PreviewTarget) {
+      if (isPinned && activeSlug && activeSlug !== targetInfo.cacheKey) return;
       const myToken = ++hoverToken;
       activeAnchor = anchor;
-      activeSlug = slug;
+      activeSlug = targetInfo.cacheKey;
 
-      const cached = cache.get(slug);
+      // Same-page eqref / anchor instant preview without network call
+      if (targetInfo.samePageId) {
+        const targetEl = document.getElementById(targetInfo.samePageId);
+        if (!targetEl) return;
+        const eqRoot =
+          targetEl.closest('.katex-display, .atomic-display-math, section.umko-box') || targetEl;
+        renderContent(anchor, {
+          slug: targetInfo.samePageId,
+          title: anchor.textContent?.trim() || 'رابطهٔ ریاضی',
+          href: `#${targetInfo.samePageId}`,
+          html: eqRoot.outerHTML,
+        });
+        return;
+      }
+
+      const cached = cache.get(targetInfo.cacheKey);
       if (cached) {
         renderContent(anchor, cached);
         return;
@@ -285,13 +309,18 @@ const kindMeta = Object.fromEntries(
       renderSkeleton(anchor);
 
       try {
-        const res = await fetch(`/api/note-preview/${encodeURIComponent(slug)}`, {
+        const params = new URLSearchParams();
+        if (targetInfo.anchor) params.set('anchor', targetInfo.anchor);
+        if (targetInfo.focus) params.set('focus', targetInfo.focus);
+        const qs = params.toString();
+        const url = `/api/note-preview/${encodeURIComponent(targetInfo.slug)}${qs ? `?${qs}` : ''}`;
+        const res = await fetch(url, {
           credentials: 'same-origin',
           signal: fetchController.signal,
         });
         if (!res.ok) throw new Error('Preview unavailable');
         const data = (await res.json()) as PreviewData;
-        cache.set(slug, data);
+        cache.set(targetInfo.cacheKey, data);
         if (myToken !== hoverToken || activeAnchor !== anchor) return;
         renderContent(anchor, data);
       } catch (err) {
@@ -317,23 +346,60 @@ const kindMeta = Object.fromEntries(
       }
     });
 
-    function resolvePreviewTarget(anchor: HTMLAnchorElement): string {
-      const explicit = anchor.dataset.notePreview?.trim();
-      if (explicit) return explicit;
-      const href = anchor.getAttribute('href') || '';
-      if (!href.startsWith('/notes/')) return '';
-      const raw = href.slice('/notes/'.length).split(/[?#]/)[0] || '';
-      try {
-        return decodeURIComponent(raw).trim();
-      } catch {
-        return raw.trim();
+    function resolvePreviewTarget(anchorEl: HTMLAnchorElement): PreviewTarget | null {
+      const href = anchorEl.getAttribute('href') || '';
+      if (href.startsWith('#') && href.length > 1) {
+        const samePageId = decodeURIComponent(href.slice(1)).trim();
+        if (!samePageId) return null;
+        return {
+          slug: '',
+          anchor: '',
+          focus: '',
+          samePageId,
+          cacheKey: `#${samePageId}`,
+        };
       }
+
+      let slug = anchorEl.dataset.notePreview?.trim() || '';
+      let hashAnchor = anchorEl.dataset.previewAnchor?.trim() || '';
+      if (href.startsWith('/notes/')) {
+        const afterPrefix = href.slice('/notes/'.length);
+        const hashIdx = afterPrefix.indexOf('#');
+        const rawSlug = afterPrefix.split(/[?#]/)[0] || '';
+        if (!slug) {
+          try {
+            slug = decodeURIComponent(rawSlug).trim();
+          } catch {
+            slug = rawSlug.trim();
+          }
+        }
+        if (!hashAnchor && hashIdx !== -1) {
+          try {
+            hashAnchor = decodeURIComponent(afterPrefix.slice(hashIdx + 1)).trim();
+          } catch {
+            hashAnchor = afterPrefix.slice(hashIdx + 1).trim();
+          }
+        }
+      }
+      if (!slug) return null;
+
+      const focus: '' | 'box' =
+        anchorEl.dataset.previewFocus === 'box' || Boolean(anchorEl.closest('.umko-step'))
+          ? 'box'
+          : '';
+      return {
+        slug,
+        anchor: hashAnchor,
+        focus,
+        samePageId: '',
+        cacheKey: `${slug}#${hashAnchor}:${focus}`,
+      };
     }
 
     function findPreviewAnchor(target: EventTarget | null): HTMLAnchorElement | null {
       if (!(target instanceof Element)) return null;
       const anchor = target.closest<HTMLAnchorElement>(
-        'a[data-note-preview], article.note a[href^="/notes/"]:not(.note-heading-anchor)',
+        'a[data-note-preview], article.note a[href^="/notes/"]:not(.note-heading-anchor), article.note a.katex-eqref[href^="#"], article.note a[href^="#eq-"]',
       );
       if (!anchor || anchor.closest('#inline-note-preview')) return null;
       return anchor;
@@ -343,13 +409,13 @@ const kindMeta = Object.fromEntries(
       if (isTouchPrimary()) return;
       const anchor = findPreviewAnchor(event.target);
       if (!anchor) return;
-      const slug = resolvePreviewTarget(anchor);
-      if (!slug) return;
+      const targetInfo = resolvePreviewTarget(anchor);
+      if (!targetInfo) return;
       clearTimeout(closeTimer);
       if (activeAnchor === anchor && isOpen()) return;
       clearTimeout(openTimer);
-      const delay = cache.has(slug) ? 140 : 240;
-      openTimer = setTimeout(() => void showForAnchor(anchor, slug), delay);
+      const delay = cache.has(targetInfo.cacheKey) || targetInfo.samePageId ? 140 : 240;
+      openTimer = setTimeout(() => void showForAnchor(anchor, targetInfo), delay);
     });
 
     mainEl.addEventListener('mouseout', (event) => {
@@ -364,11 +430,11 @@ const kindMeta = Object.fromEntries(
       if (isTouchPrimary()) return;
       const anchor = findPreviewAnchor(event.target);
       if (!anchor) return;
-      const slug = resolvePreviewTarget(anchor);
-      if (!slug) return;
+      const targetInfo = resolvePreviewTarget(anchor);
+      if (!targetInfo) return;
       clearTimeout(closeTimer);
       clearTimeout(openTimer);
-      openTimer = setTimeout(() => void showForAnchor(anchor, slug), 320);
+      openTimer = setTimeout(() => void showForAnchor(anchor, targetInfo), 320);
     });
 
     mainEl.addEventListener('focusout', (event) => {
