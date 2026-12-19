@@ -922,7 +922,14 @@ $$\\gamma = \\{p \\in \\mathbb{Q} : p \\in \\alpha \\text{ for some } \\alpha \\
             _base_fm("MK-E10004", "rudin-note", "«قضیهٔ گنگ بودن»"),
             ":::theorem[گنگ بودن در R^k]{#statement}\n"
             "عدد $\\sqrt{2}$ گنگ است (برگمن `bqa-43`).\n"
-            "اصل (A5)، ببینید [[rudin-overview|قضیهٔ ۲.۲۷(ب)]] و فشرده ⟹ کراندار و A ∩ B.\n:::\n\n"
+            "اصل (A2)–(A3) و (A5)، ببینید [[rudin-overview|قضیهٔ ۲.۲۷(ب)]] و "
+            "فشرده ⟹ کراندار و A ∩ B و زنجیرهٔ 2.22 -> 2.23 -> 2.24.\n"
+            "تذکر:sidenote[برای اثبات alpha + beta = 0*، قرار دهید w = -v/2 > 0.]\n:::\n\n"
+            "| موضوع قرارداد | انتخاب این دوره | توضیح و نگاشت میان منابع |\n"
+            "| --- | --- | --- |\n"
+            "| اعداد طبیعی | اعداد صحیح مثبت: $\\mathbb{N} = \\{1, 2, 3, \\dots\\}$ | "
+            "هم‌راستا با مجموعهٔ $J$ در رودین و توضیح طولانی‌تر دربارهٔ هالموس و وِلمن. |\n\n"
+            "```text\nX = R: ---(---0===1---)\n```\n\n"
             "```quiz\n"
             "prompt: آزمون\n"
             "options:\n"
@@ -949,7 +956,13 @@ $$\\gamma = \\{p \\in \\mathbb{Q} : p \\in \\alpha \\text{ for some } \\alpha \\
     assert r"\umkolinkstyle" in rudin_note_tex
     assert r"\textcolor{umkoLink}" not in rudin_note_tex
     assert r"\lr{۲.۲۷}" in rudin_note_tex
+    assert r"\lr{(A2)--(A3)}" in rudin_note_tex
     assert r"\lr{(A5)}" in rudin_note_tex
+    assert r"2.22 \to 2.23 \to 2.24" in rudin_note_tex
+    assert r"\alpha + \beta = 0^*" in rudin_note_tex
+    assert r"w = -v/2 > 0" in rudin_note_tex
+    assert r"\rowcolor{umkoPrimary!10}" in rudin_note_tex
+    assert r"\begin{umkocodebox}" in rudin_note_tex
     assert r"\implies" in rudin_note_tex
     assert r"\cap" in rudin_note_tex
     assert r"\mathbb{Q}" in rudin_note_tex

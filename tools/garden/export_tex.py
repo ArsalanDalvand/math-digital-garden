@@ -682,11 +682,17 @@ def _normalize_title_math(title: str, lang: str) -> str:
                 chunks[ci],
             )
             chunks[ci] = re.sub(
+                r"\(a,\s*b\)",
+                r"$(a, b)$",
+                chunks[ci],
+            )
+            chunks[ci] = re.sub(
                 r"(?<=\s)Q(?=\s|$|،|,|\.)",
                 r"$\\mathbb{Q}$",
                 chunks[ci],
             )
             if lang == "fa":
+                chunks[ci] = re.sub(r"(?<=\s)R(?=\s|$|،|,|\.)", r"$\\mathbb{R}$", chunks[ci])
                 chunks[ci] = re.sub(r"(?<=\s)C(?=\s|$|،|,)", r"$\\mathbb{C}$", chunks[ci])
             else:
                 chunks[ci] = re.sub(r"(?<=\bin\s)C(?=\s|$|,|\.)", r"$\\mathbb{C}$", chunks[ci])
@@ -735,6 +741,14 @@ def _replace_unicode_math_outside_latex(body: str) -> str:
         for ch, rep in sym_map:
             if ch in s:
                 s = s.replace(ch, rep)
+        # Numeric `->` theorem chains (e.g. `2.22 -> 2.23 -> 2.24 -> 2.26`) stay single LTR math!
+        s = re.sub(
+            r"(?<!\$)\b(\d+\.\d+(?:\s*->\s*\d+\.\d+)+)\b(?!\$)",
+            lambda m: "$" + re.sub(r"\s*->\s*", r" \\to ", m.group(1)) + "$",
+            s,
+        )
+        # Any remaining spaced ASCII arrow ` -> ` outside code/math
+        s = re.sub(r"(?<!\S)->(?!\S)", r"$\\to$", s)
         # Bare `{x_n}` in prose (e.g. Bergman remark on Rudin 2.7)
         s = re.sub(r"(?<!\$)\{([a-zA-Z]_[a-zA-Z0-9]+)\}(?!\$)", r"$\\{\1\\}$", s)
         out.append(s)
@@ -753,6 +767,14 @@ def _normalize_ascii_math_prose(text: str, lang: str = "fa") -> str:
     # so no pattern ever nests `$` inside an already-wrapped `$...$` span.
     pats: tuple[tuple[str, str], ...] = (
         # Long quiz & Dedekind / topology compound expressions
+        (r"alpha\s*\+\s*beta\s*=\s*0\*", r"$\\alpha + \\beta = 0^*$"),
+        (r"w\s*=\s*-v/2\s*>\s*[0۰]", r"$w = -v/2 > 0$"),
+        (r"p\s*=\s*-\(n\s*\+\s*2\)w", r"$p = -(n+2)w$"),
+        (r"v\s*=\s*nw\s*\+\s*p", r"$v = nw + p$"),
+        (r"p\s*\+\s*nw\s*=\s*v", r"$p + nw = v$"),
+        (r"\(n\s*\+\s*1\)w", r"$(n+1)w$"),
+        (r"\bnw\b", r"$nw$"),
+        (r"(?<![A-Za-z0-9])0\*", r"$0^*$"),
         (
             r"nx\s*<\s*m\s*<=\s*nx\s*\+\s*1\s*<\s*nx\s*\+\s*n\(y\s*-\s*x\)\s*=\s*ny",
             r"$nx < m \\le nx + 1 < nx + n(y - x) = ny$",
@@ -910,6 +932,11 @@ def _normalize_ascii_math_prose(text: str, lang: str = "fa") -> str:
                 chunks[ci] = re.sub(
                     r"(?<=\s)([RC])(?=\s|$|،|,|\.|;|:|\))",
                     lambda m: r"$\mathbb{R}$" if m.group(1) == "R" else r"$\mathbb{C}$",
+                    chunks[ci],
+                )
+                chunks[ci] = re.sub(
+                    r"(?<=\s)([xyzntmvwESYKGF])(?=\s|$|،|,|\.|؛|\))",
+                    r"$\1$",
                     chunks[ci],
                 )
             else:
@@ -1438,8 +1465,7 @@ def _build_color_and_box_defs(lang: str) -> str:
     \else
       \advance\umkoboxdepth by 1\relax
       \par\medskip
-      \Needspace{{4\baselineskip}}
-      \noindent\textcolor{{#3}}{{\textbf{{${marker}$~##1}}}}\par\nobreak\smallskip
+      \noindent\textcolor{{#3}}{{\textbf{{${marker}$~##1}}}}\par\nopagebreak[4]\smallskip
       \begin{{list}}{{}}{{
         \setlength{{\leftmargin}}{{{"4mm" if is_en else "1.5mm"}}}
         \setlength{{\rightmargin}}{{{"1.5mm" if is_en else "4mm"}}}
@@ -1525,6 +1551,21 @@ def _build_color_and_box_defs(lang: str) -> str:
 
 % Inline code pill for Persian tokens (avoids LMMono missing glyphs!)
 \newcommand{{\umkoperscode}}[1]{{\colorbox{{umkoCodeBg}}{{\strut\footnotesize #1}}}}
+
+% Styled code block container (subtle slate card with rounded corners)
+\newenvironment{{umkocodebox}}{{%
+  \begin{{tcolorbox}}[
+    breakable,
+    colback=umkoCodeBg,
+    colframe=umkoCodeBorder,
+    boxrule=0.4pt,
+    arc=1.5mm,
+    left=3mm, right=3mm, top=2mm, bottom=2mm,
+    before upper={{\small}}
+  ]%
+}}{{%
+  \end{{tcolorbox}}%
+}}
 """
 
 
@@ -1834,6 +1875,8 @@ def _build_umko_preamble(
   \umkolinkfont\let\xepersian@textdigitfont\umkolinkfont\let\latinfont\umkolinklatin}}
 \newcommand{{\umkourlstyle}}{{%
   \umkourlfont\let\xepersian@textdigitfont\umkourlfont\let\latinfont\umkourllatin}}
+\renewcommand{{\footnoterule}}{{%
+  \kern-3pt\hbox to\textwidth{{\hfill\rule{{0.35\textwidth}}{{0.4pt}}}}\kern2.6pt}}
 \makeatother
 \linespread{{1.46}}
 \def\partname{{بخش}}
@@ -1867,14 +1910,16 @@ def _build_umko_preamble(
 \usepackage{{amsmath, amssymb, amsthm, amscd}}
 \allowdisplaybreaks
 \usepackage{{graphicx}}
-\usepackage[svgnames]{{xcolor}}
+\usepackage[svgnames,table]{{xcolor}}
 \usepackage{{geometry}}
 \geometry{{top=24mm, bottom=24mm, left=21mm, right=21mm, headheight=24pt, footskip=12mm}}
 \usepackage{{calc}}
 \usepackage{{etoolbox}}
 \usepackage{{booktabs, array, longtable, multirow}}
+\setlength{{\extrarowheight}}{{2pt}}
 \setlength{{\LTpre}}{{6pt}}
 \setlength{{\LTpost}}{{8pt}}
+\newlength{{\umkotblw}}
 \usepackage{{needspace}}
 \usepackage{{adjustbox}}
 \usepackage{{tikz}}
@@ -1887,14 +1932,16 @@ def _build_umko_preamble(
 \setlist{{itemsep=0.22em, topsep=0.35em}}
 \newcounter{{none}}
 \def\LTcaptype{{table}}
-\renewcommand{{\arraystretch}}{{1.25}}
+\renewcommand{{\arraystretch}}{{1.3}}
 \providecommand{{\tightlist}}{{\setlength{{\itemsep}}{{0pt}}\setlength{{\parskip}}{{0pt}}}}
 \providecommand{{\pandocbounded}}[1]{{#1}}
 \usepackage[most]{{tcolorbox}}
 \usepackage[
   hidelinks,
+  unicode=true,
   bookmarks=true,
-  bookmarksopen=false,
+  bookmarksopen=true,
+  bookmarksopenlevel=1,
   bookmarksnumbered=true,
   pdfauthor={{{_escape_tex(author)}}},
   pdftitle={{{_escape_tex(title)}}}
@@ -1946,11 +1993,12 @@ def _build_umko_preamble(
 \titlespacing*{{\section}}{{0pt}}{{18pt plus 4pt minus 2pt}}{{8pt}}
 
 \titleformat{{\subsection}}
-  {{\Needspace{{5\baselineskip}}{sec_align}\large\bfseries\color{{umkoTeal}}}}
+  {{{sec_align}\large\bfseries\color{{umkoTeal}}}}
   {{}}
   {{0pt}}
   {{}}
 \titlespacing*{{\subsection}}{{0pt}}{{13pt plus 3pt minus 2pt}}{{5pt}}
+\pretocmd{{\subsection}}{{\ifnum\umkoboxdepth=0\Needspace{{6\baselineskip}}\fi}}{{}}{{}}
 
 \titleformat{{\subsubsection}}
   {{{sec_align}\normalsize\bfseries\color{{umkoSlate}}}}

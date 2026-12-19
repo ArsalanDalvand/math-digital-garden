@@ -92,6 +92,22 @@ function hashDiagram(code) {
   return crypto.createHash('sha256').update(code.trim(), 'utf8').digest('hex').slice(0, 16);
 }
 
+/** Display-only label typography polish (keeps manifest hash tied to raw Markdown source!). */
+function polishDiagramLabels(code) {
+  return code.replace(/(["\[])([^"\]]+)(["\]])/g, (full, open, inner, close) => {
+    // Only touch quoted strings or bracket labels (avoid touching edge syntax like `-->`)
+    if (inner.includes('\n')) return full;
+    const polished = inner
+      .replace(/\bR\^k\b/g, 'ℝᵏ')
+      .replace(/\bR\^1\b/g, 'ℝ¹')
+      .replace(/\bR\^2\b/g, 'ℝ²')
+      .replace(/\bR\^3\b/g, 'ℝ³')
+      .replace(/<=>/g, '⟺')
+      .replace(/=>/g, '⟹');
+    return `${open}${polished}${close}`;
+  });
+}
+
 function hasPersian(text) {
   return /[\u0600-\u06FF]/.test(text);
 }
@@ -289,9 +305,10 @@ async function main() {
       for (const item of pending) {
         try {
           const isRtl = hasPersian(item.code);
+          const displayCode = polishDiagramLabels(item.code);
           const box = await page.evaluate(
             ({ code, rtl }) => window.__renderMermaid(code, rtl),
-            { code: item.code, rtl: isRtl },
+            { code: displayCode, rtl: isRtl },
           );
           const vw = Math.max(800, Math.min(2800, box.width + 40));
           const vh = Math.max(400, Math.min(2400, box.height + 40));

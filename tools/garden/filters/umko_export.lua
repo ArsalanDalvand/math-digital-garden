@@ -174,7 +174,8 @@ local function split_embedded_dotted_numbers(s)
         if pos > chunk_start then
           table.insert(parts, pandoc.Str(s:sub(chunk_start, pos - 1)))
         end
-        table.insert(parts, pandoc.RawInline("latex", "\\lr{" .. escape_latex_inline(s:sub(pos, stop - 1)) .. "}"))
+        local seg = s:sub(pos, stop - 1):gsub("\226\128\147", "--"):gsub("\226\128\148", "---")
+        table.insert(parts, pandoc.RawInline("latex", "\\lr{" .. escape_latex_inline(seg) .. "}"))
         pos = stop
         chunk_start = stop
       else
@@ -240,7 +241,8 @@ local function wrap_ltr_inlines(inlines)
     if #lead > 0 then table.insert(new_inlines, pandoc.Space()) end
     if #open_p > 0 then table.insert(new_inlines, pandoc.Str(open_p)) end
     if #core > 0 then
-      table.insert(new_inlines, pandoc.RawInline("latex", "\\lr{" .. escape_latex_inline(core) .. "}"))
+      local safe_core = core:gsub("\226\128\147", "--"):gsub("\226\128\148", "---")
+      table.insert(new_inlines, pandoc.RawInline("latex", "\\lr{" .. escape_latex_inline(safe_core) .. "}"))
     end
     if #close_p > 0 then table.insert(new_inlines, pandoc.Str(close_p)) end
     if #trail > 0 then table.insert(new_inlines, pandoc.Space()) end
@@ -393,7 +395,7 @@ end
 -- 1. Math BiDi fix inside Persian documents + break hints for long inline math
 local function handle_Math(el)
   local fixed = IS_EN and el.text or fix_math_text_bidi(el.text)
-  if el.mathtype == "InlineMath" and #el.text > 28 then
+  if el.mathtype == "InlineMath" and #el.text > 38 then
     fixed = allow_inline_math_breaks(fixed)
   end
   if fixed ~= el.text then
@@ -454,15 +456,19 @@ local function handle_HorizontalRule()
   return {}
 end
 
--- 4. Code blocks and inline code (LTR-safe, glyph-safe for Persian inline code)
+-- 4. Code blocks and inline code (styled box, LTR-safe, glyph-safe for Persian inline code)
 local function handle_CodeBlock(el)
   if IS_EN then
-    return el
+    return {
+      pandoc.RawBlock("latex", "\\begin{umkocodebox}"),
+      el,
+      pandoc.RawBlock("latex", "\\end{umkocodebox}"),
+    }
   end
   return {
-    pandoc.RawBlock("latex", "\\begin{latin}"),
+    pandoc.RawBlock("latex", "\\begin{umkocodebox}\\begin{latin}"),
     el,
-    pandoc.RawBlock("latex", "\\end{latin}"),
+    pandoc.RawBlock("latex", "\\end{latin}\\end{umkocodebox}"),
   }
 end
 
@@ -491,42 +497,140 @@ local function handle_Inlines(inlines)
   return wrap_ltr_inlines(inlines)
 end
 
--- 7. Convert Pandoc Table inside a box to a safe centered `tabular` wrapped in `adjustbox`
--- (because `longtable` cannot float/break safely inside `tcolorbox`!).
-local function table_to_tabular_latex(tbl)
-  local aligns = {}
-  for _, colspec in ipairs(tbl.colspecs or {}) do
-    local a = colspec[1]
-    if a == "AlignRight" then
-      table.insert(aligns, "r")
-    elseif a == "AlignCenter" then
-      table.insert(aligns, "c")
+-- 7. Unified RTL/LTR-aware styled table builder (short `tabular` vs smart-width `longtable`).
+local function utf8_len(s)
+  if not s then return 0 end
+  local ok, len = pcall(utf8.len, s)
+  if ok and len then return len end
+  local _, count = s:gsub("[^\128-\191]", "")
+  return count
+end
+
+local function visible_text_of_inlines(inlines)
+  local parts = {}
+  for _, el in ipairs(inlines or {}) do
+    if el.t == "Str" then
+      table.insert(parts, el.text)
+    elseif el.t == "Space" or el.t == "SoftBreak" then
+      table.insert(parts, " ")
+    elseif el.t == "Math" then
+      table.insert(parts, el.text)
+    elseif el.t == "Code" then
+      table.insert(parts, el.text)
+    elseif el.t == "RawInline" and el.format == "latex" then
+      local raw = el.text or ""
+      -- Strip outer \hyperref[...]{{\umkolinkstyle ...}}, \href{...}{...}, \textcolor{...}{...}, \lr{...}
+      local inner = raw:match("\\hyperref%[[^%]]*%]{(.*)}") or raw:match("\\href{[^}]*}{(.*)}") or raw:match("\\lr{(.*)}") or raw
+      inner = inner:gsub("\\umkolinkstyle%s*", ""):gsub("\\umkourlstyle%s*", ""):gsub("\\textcolor{[^}]*}", "")
+      inner = inner:gsub("\\lr{", ""):gsub("[{}]", "")
+      table.insert(parts, inner)
+    elseif el.content then
+      table.insert(parts, visible_text_of_inlines(el.content))
     else
-      table.insert(aligns, "l")
+      table.insert(parts, pandoc.utils.stringify(el))
     end
   end
-  if #aligns == 0 then
-    return tbl
+  return table.concat(parts, "")
+end
+
+local function visible_cell_text(cell)
+  local parts = {}
+  for _, blk in ipairs(cell.contents or {}) do
+    if blk.content then
+      table.insert(parts, visible_text_of_inlines(blk.content))
+    else
+      table.insert(parts, pandoc.utils.stringify(blk))
+    end
+  end
+  return trim(table.concat(parts, " "))
+end
+
+local function measure_table_columns(tbl)
+  local colspecs = tbl.colspecs or {}
+  local ncols = #colspecs
+  if ncols == 0 then return 0, {}, {}, {}, {} end
+
+  local header_len = {}
+  local max_len = {}
+  local sum_len = {}
+  local row_count = 0
+  for c = 1, ncols do
+    header_len[c] = 0
+    max_len[c] = 0
+    sum_len[c] = 0
   end
 
-  local function render_cell(cell)
-    local parts = {}
-    for _, blk in ipairs(cell.contents or {}) do
-      if blk.content then
-        table.insert(parts, render_inline_inlines_to_latex(blk.content))
-      else
-        local ok, s = pcall(pandoc.write, pandoc.Pandoc({ blk }), "latex")
-        if ok and s then
-          table.insert(parts, trim(s:gsub("\r?\n", " ")))
+  local head_rows = (tbl.head and tbl.head.rows) or {}
+  for _, row in ipairs(head_rows) do
+    for c, cell in ipairs(row.cells or {}) do
+      if c <= ncols then
+        local txt = visible_cell_text(cell)
+        local l = utf8_len(txt)
+        if l > header_len[c] then header_len[c] = l end
+      end
+    end
+  end
+
+  for _, body in ipairs(tbl.bodies or {}) do
+    for _, row in ipairs(body.body or {}) do
+      row_count = row_count + 1
+      for c, cell in ipairs(row.cells or {}) do
+        if c <= ncols then
+          local txt = visible_cell_text(cell)
+          local l = utf8_len(txt)
+          if l > max_len[c] then max_len[c] = l end
+          sum_len[c] = sum_len[c] + l
         end
       end
     end
-    return table.concat(parts, " ")
+  end
+
+  local avg_len = {}
+  local is_tiny = {}
+  for c = 1, ncols do
+    avg_len[c] = (row_count > 0) and (sum_len[c] / row_count) or 0
+    is_tiny[c] = (max_len[c] <= 8 and header_len[c] <= 12)
+  end
+  return row_count, header_len, max_len, avg_len, is_tiny
+end
+
+local function render_table_cell(cell)
+  local parts = {}
+  for _, blk in ipairs(cell.contents or {}) do
+    if blk.content then
+      table.insert(parts, render_inline_inlines_to_latex(blk.content))
+    else
+      local ok, s = pcall(pandoc.write, pandoc.Pandoc({ blk }), "latex")
+      if ok and s then
+        table.insert(parts, trim(s:gsub("\r?\n", " ")))
+      end
+    end
+  end
+  return table.concat(parts, " ")
+end
+
+local function table_to_tabular_latex(tbl)
+  local colspecs = tbl.colspecs or {}
+  local ncols = #colspecs
+  if ncols == 0 then return tbl end
+
+  local aligns = {}
+  for _, colspec in ipairs(colspecs) do
+    local a = colspec[1]
+    if a == "AlignCenter" then
+      table.insert(aligns, "c")
+    elseif IS_EN then
+      table.insert(aligns, (a == "AlignRight") and "r" or "l")
+    else
+      -- RTL Persian: default/left maps to flush-right `r`
+      table.insert(aligns, (a == "AlignRight") and "l" or "r")
+    end
   end
 
   local lines = {
     "{\\small\\begin{center}",
     "\\begin{adjustbox}{max width=\\linewidth}",
+    "\\arrayrulecolor{umkoPrimary!60}",
     "\\begin{tabular}{" .. table.concat(aligns, "") .. "}",
     "\\toprule",
   }
@@ -535,21 +639,24 @@ local function table_to_tabular_latex(tbl)
   for _, row in ipairs(head_rows) do
     local cells = {}
     for _, c in ipairs(row.cells or {}) do
-      table.insert(cells, "\\textbf{" .. render_cell(c) .. "}")
+      table.insert(cells, "\\textcolor{umkoPrimary}{\\textbf{" .. render_table_cell(c) .. "}}")
     end
-    table.insert(lines, table.concat(cells, " & ") .. " \\\\")
+    table.insert(lines, "\\rowcolor{umkoPrimary!10}" .. table.concat(cells, " & ") .. " \\\\")
   end
   if #head_rows > 0 then
     table.insert(lines, "\\midrule")
   end
 
+  local ridx = 0
   for _, body in ipairs(tbl.bodies or {}) do
     for _, row in ipairs(body.body or {}) do
+      ridx = ridx + 1
       local cells = {}
       for _, c in ipairs(row.cells or {}) do
-        table.insert(cells, render_cell(c))
+        table.insert(cells, render_table_cell(c))
       end
-      table.insert(lines, table.concat(cells, " & ") .. " \\\\")
+      local prefix = (ridx % 2 == 0) and "\\rowcolor{umkoSlate!4}" or ""
+      table.insert(lines, prefix .. table.concat(cells, " & ") .. " \\\\")
     end
   end
 
@@ -560,26 +667,119 @@ local function table_to_tabular_latex(tbl)
   return pandoc.RawBlock("latex", table.concat(lines, "\n"))
 end
 
-local function should_use_tabular(tbl)
-  local body_rows = 0
-  local max_cell = 0
+local function table_to_longtable_latex(tbl)
+  local colspecs = tbl.colspecs or {}
+  local ncols = #colspecs
+  if ncols == 0 then return tbl end
+
+  local _, header_len, max_len, avg_len, is_tiny = measure_table_columns(tbl)
+  local raw_w = {}
+  local total_raw = 0
+  for c = 1, ncols do
+    if is_tiny[c] then
+      raw_w[c] = math.max(header_len[c], max_len[c], 3)
+    else
+      local eff = avg_len[c] * 0.65 + max_len[c] * 0.35
+      raw_w[c] = math.max(header_len[c] * 0.85, eff ^ 0.82, 4)
+    end
+    total_raw = total_raw + raw_w[c]
+  end
+
+  -- Normalize and clamp column fractions cleanly
+  local fracs = {}
+  for c = 1, ncols do
+    local f = raw_w[c] / total_raw
+    local min_f = is_tiny[c] and 0.06 or 0.11
+    local max_f = is_tiny[c] and 0.13 or 0.52
+    if f < min_f then f = min_f end
+    if f > max_f then f = max_f end
+    fracs[c] = f
+  end
+  local fsum = 0
+  for c = 1, ncols do fsum = fsum + fracs[c] end
+  for c = 1, ncols do fracs[c] = fracs[c] * (0.98 / fsum) end
+
+  local tabcolsep_pt = (ncols >= 6) and 4 or 6
+  local font_cmd = (ncols >= 6) and "\\footnotesize" or "\\small"
+
+  local spec_parts = {}
+  for c = 1, ncols do
+    local a = colspecs[c][1]
+    local align_cmd
+    if a == "AlignCenter" or (is_tiny[c] and max_len[c] <= 6) then
+      align_cmd = "\\centering\\arraybackslash"
+    elseif IS_EN then
+      align_cmd = (a == "AlignRight") and "\\raggedleft\\arraybackslash" or "\\raggedright\\arraybackslash"
+    else
+      align_cmd = "\\raggedleft\\arraybackslash"
+    end
+    table.insert(spec_parts, ">{" .. align_cmd .. "}p{" .. string.format("%.4f", fracs[c]) .. "\\umkotblw}")
+  end
+
+  local head_rows = (tbl.head and tbl.head.rows) or {}
+  local head_lines = {}
+  for _, row in ipairs(head_rows) do
+    local cells = {}
+    for _, c in ipairs(row.cells or {}) do
+      table.insert(cells, "\\textcolor{umkoPrimary}{\\textbf{" .. render_table_cell(c) .. "}}")
+    end
+    table.insert(head_lines, "\\rowcolor{umkoPrimary!10}" .. table.concat(cells, " & ") .. " \\\\")
+  end
+
+  local body_lines = {}
+  local ridx = 0
   for _, body in ipairs(tbl.bodies or {}) do
     for _, row in ipairs(body.body or {}) do
-      body_rows = body_rows + 1
+      ridx = ridx + 1
+      local cells = {}
       for _, c in ipairs(row.cells or {}) do
-        local s = pandoc.utils.stringify(c.contents or {})
-        if #s > max_cell then max_cell = #s end
+        table.insert(cells, render_table_cell(c))
       end
+      local prefix = (ridx % 2 == 0) and "\\rowcolor{umkoSlate!4}" or ""
+      table.insert(body_lines, prefix .. table.concat(cells, " & ") .. " \\\\")
     end
   end
-  return body_rows <= 8 and max_cell <= 70
+
+  local pad_total = 2 * ncols
+  local lines = {
+    "{" .. font_cmd,
+    "\\setlength{\\tabcolsep}{" .. tabcolsep_pt .. "pt}",
+    "\\setlength{\\umkotblw}{\\dimexpr\\linewidth - " .. pad_total .. "\\tabcolsep\\relax}",
+    "\\arrayrulecolor{umkoPrimary!65}",
+    "\\begin{longtable}{" .. table.concat(spec_parts, "") .. "}",
+    "\\toprule",
+  }
+  for _, hl in ipairs(head_lines) do table.insert(lines, hl) end
+  if #head_lines > 0 then table.insert(lines, "\\midrule") end
+  table.insert(lines, "\\endfirsthead")
+  table.insert(lines, "\\arrayrulecolor{umkoPrimary!65}\\toprule")
+  for _, hl in ipairs(head_lines) do table.insert(lines, hl) end
+  if #head_lines > 0 then table.insert(lines, "\\midrule") end
+  table.insert(lines, "\\endhead")
+  table.insert(lines, "\\arrayrulecolor{umkoPrimary!35}\\midrule\\endfoot")
+  table.insert(lines, "\\arrayrulecolor{umkoPrimary!65}\\bottomrule\\endlastfoot")
+  for _, bl in ipairs(body_lines) do table.insert(lines, bl) end
+  table.insert(lines, "\\end{longtable}")
+  table.insert(lines, "}")
+  return pandoc.RawBlock("latex", table.concat(lines, "\n"))
+end
+
+local function should_use_tabular(tbl)
+  local body_rows, _, max_len = measure_table_columns(tbl)
+  local sum_max = 0
+  local peak_max = 0
+  for _, l in ipairs(max_len) do
+    sum_max = sum_max + l
+    if l > peak_max then peak_max = l end
+  end
+  return body_rows <= 8 and sum_max <= 95 and peak_max <= 45
 end
 
 local function handle_Table(el)
   if IN_BOX_DEPTH > 0 or should_use_tabular(el) then
     return table_to_tabular_latex(el)
   end
-  return el
+  return table_to_longtable_latex(el)
 end
 
 local function sanitize_blocks_for_box(blocks)
@@ -718,7 +918,7 @@ local function handle_Div(el)
         out,
         pandoc.RawBlock(
           "latex",
-          "\\par\\medskip\\Needspace{4\\baselineskip}\\noindent\\textcolor{umkoAccent}{$" .. marker .. "$}~\\textcolor{umkoPrimary}{\\textbf{" .. title_tex .. "}}\\par\\nobreak\\smallskip"
+          "\\par\\medskip\\noindent\\textcolor{umkoAccent}{$" .. marker .. "$}~\\textcolor{umkoPrimary}{\\textbf{" .. title_tex .. "}}\\par\\nopagebreak[4]\\smallskip"
         )
       )
     end
