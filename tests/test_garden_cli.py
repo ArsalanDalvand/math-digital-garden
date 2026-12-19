@@ -847,3 +847,160 @@ def test_umko_v2_web_first_scaffold_lint_prf001_and_live_pdf_export(tmp_path: Pa
     assert res_cs.notes_exported == 3
     assert (out_cs / "sections" / "lagrange-theorem.tex").is_file()
     assert not (out_cs / "sections" / "proof-lagrange.tex").exists()
+
+
+@pytest.mark.skipif(
+    not (shutil.which("pandoc") and shutil.which("xelatex")),
+    reason="pandoc and xelatex required",
+)
+def test_export_tex_english_nested_boxes_distractors_bidi_and_book_filter(tmp_path: Path) -> None:
+    """Verify EN native LTR, math in box titles, balanced distractors, BiDi fixes & --book."""
+    # --- A. Persian edge-case vault ---
+    fa_dir = tmp_path / "fa_edge"
+    (fa_dir / "ch01").mkdir(parents=True)
+    (fa_dir / "ch02").mkdir(parents=True)
+    (fa_dir / "course.yaml").write_text(
+        """schema_version: 2.0.0
+course_slug: test-course
+title_fa: دورهٔ آزمایشی
+lang: fa
+overview: overview
+chapters:
+  - id: ch01
+    title_fa: فصل ۱ منطق
+    atoms:
+      - edge-fa
+  - id: ch02
+    book_slug: baby-rudin
+    book_title_fa: اصول آنالیز ریاضی (رودین)
+    book_entry: rudin-overview
+    title_fa: فصل ۱ رودین — اعداد حقیقی
+    atoms:
+      - rudin-note
+""",
+        encoding="utf-8",
+    )
+    (fa_dir / "overview.md").write_text(
+        _note(_base_fm("MK-E10001", "overview", "نقشهٔ راه دوره"), "معرفی کوتاه.\n"),
+        encoding="utf-8",
+    )
+    (fa_dir / "ch01" / "edge-fa.md").write_text(
+        _note(
+            _base_fm("MK-E10002", "edge-fa", "تمرین ۱.۶ — توان حقیقی b^x"),
+            """بر اساس قضیهٔ ۱.۱۹ و بازهٔ ۲.۳۸–۲.۳۹ (bqa-26) داریم:
+$$\\gamma = \\{p \\in \\mathbb{Q} : p \\in \\alpha \\text{ for some } \\alpha \\in A\\}.$$
+
+بازهٔ عددی `۲.۳۸ تا ۲.۴۴` و کد `x_0 = 1`.
+
+:::quick-check[آیا گزارهٔ $P \\to Q$ برای $P=F, Q=F$ درست است؟]
+بله!
+:::
+
+:::::solution[راه‌حل کامل]
+::::proof[برهان]
+:::step[گام اول: لیست بدون خط خالی]
+حالت‌ها عبارت‌اند از:
+1. مورد اول.
+2. مورد دوم.
+:::
+
+::::step[[دام] ادعای نادرست]{distractor reason="مثال E = {1/n} در [0, 1] نشان می‌دهد."}
+این خط هرگز نباید در خروجی چاپی باشد.
+::::
+::::
+:::::
+""",
+        ),
+        encoding="utf-8",
+    )
+    (fa_dir / "ch02" / "rudin-overview.md").write_text(
+        _note(_base_fm("MK-E10003", "rudin-overview", "نقشهٔ راه رودین"), "راهنمای رودین.\n"),
+        encoding="utf-8",
+    )
+    (fa_dir / "ch02" / "rudin-note.md").write_text(
+        _note(
+            _base_fm("MK-E10004", "rudin-note", "«قضیهٔ گنگ بودن»"),
+            ":::theorem[گنگ بودن در R^k]{#statement}\n"
+            "عدد $\\sqrt{2}$ گنگ است (برگمن `bqa-43`).\n:::\n",
+        ),
+        encoding="utf-8",
+    )
+
+    out_fa = tmp_path / "out_fa"
+    res_fa = export_vault_to_tex(fa_dir, out_fa, mode="full", compile_pdf=True)
+    assert res_fa.notes_exported == 4
+    assert res_fa.pdf_path is not None
+
+    edge_tex = (out_fa / "sections" / "edge-fa.tex").read_text(encoding="utf-8")
+    assert "این خط هرگز نباید در خروجی چاپی باشد" not in edge_tex
+    assert "::::step" not in edge_tex
+    assert "bqa-26" not in edge_tex
+    assert "bqa-43" not in (out_fa / "sections" / "rudin-note.tex").read_text(encoding="utf-8")
+    assert r"\lr{۱.۱۹}" in edge_tex
+    assert r"\text{\lr{ for some }}" in edge_tex
+    assert r"\umkoperscode{۲.۳۸ تا ۲.۴۴}" in edge_tex
+    assert r"\begin{enumerate}" in edge_tex
+    # Math inside quick-check title must NOT be escaped as \$P\$
+    assert r"\$P" not in edge_tex
+    assert r"\(P \to Q\)" in edge_tex
+
+    master_fa = Path(res_fa.master_tex_path).read_text(encoding="utf-8")
+    assert r"\part{" in master_fa
+    assert "umko-rudin-overview" in (out_fa / "sections" / "rudin-overview.tex").read_text(
+        encoding="utf-8"
+    )
+    assert "فصل ۱. فصل ۱" not in master_fa
+    assert "Chapter 1. Chapter 1" not in master_fa
+    assert r"\chapter*{" in master_fa
+
+    fa_log = (out_fa / "book.log").read_text(encoding="utf-8", errors="ignore")
+    assert "The upper box part has become overfull" not in fa_log
+
+    # --- B. Standalone `--book baby-rudin` filtering ---
+    out_rudin = tmp_path / "out_rudin"
+    res_rudin = export_vault_to_tex(
+        fa_dir, out_rudin, mode="full", book="baby-rudin", compile_pdf=False
+    )
+    assert res_rudin.notes_exported == 2
+    assert (out_rudin / "sections" / "rudin-overview.tex").is_file()
+    assert (out_rudin / "sections" / "rudin-note.tex").is_file()
+    assert not (out_rudin / "sections" / "edge-fa.tex").exists()
+
+    # --- C. Native LTR English vault ---
+    en_dir = tmp_path / "en_edge"
+    (en_dir / "ch01").mkdir(parents=True)
+    (en_dir / "course.yaml").write_text(
+        """schema_version: 2.0.0
+course_slug: en-test
+title_en: Foundations EN
+lang: en
+chapters:
+  - id: ch01
+    title_en: "Chapter 1: Sentential Logic"
+    atoms:
+      - en-note
+""",
+        encoding="utf-8",
+    )
+    (en_dir / "ch01" / "en-note.md").write_text(
+        _note(
+            {**_base_fm("MK-E20001", "en-note", "Logic"), "title_en": "Basic Connectives"},
+            ":::definition{#definition}\nLet $P, Q$ be propositions.\n:::\n\n"
+            "::::step[1. d_1(x, y) = (x - y)^2 Is Not a Metric]\n"
+            "Test triangle inequality.\n"
+            "::::\n\n"
+            "```python\nx = 1\n```\n",
+        ),
+        encoding="utf-8",
+    )
+    out_en = tmp_path / "out_en"
+    res_en = export_vault_to_tex(en_dir, out_en, mode="full", compile_pdf=True)
+    assert res_en.notes_exported == 1
+    assert res_en.pdf_path is not None
+    master_en = Path(res_en.master_tex_path).read_text(encoding="utf-8")
+    assert "xepersian" not in master_en
+    en_tex = (out_en / "sections" / "en-note.tex").read_text(encoding="utf-8")
+    assert r"\begin{definitionbox}{Definition}" in en_tex
+    assert r"d_1(x, y) = (x - y)^2" in en_tex
+    assert r"\lr{" not in en_tex
+    assert r"\begin{latin}" not in en_tex

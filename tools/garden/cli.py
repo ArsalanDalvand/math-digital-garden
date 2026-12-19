@@ -116,7 +116,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--out", type=Path, required=True, help="Output directory for book.tex / sections/"
     )
     p_exp.add_argument("--title", type=str, default=None, help="Override book title")
-    p_exp.add_argument("--author", type=str, default="پایگاه دانش ریاضیات", help="Book author line")
+    p_exp.add_argument(
+        "--author",
+        type=str,
+        default=None,
+        help="Book author line (auto-localized by language when omitted)",
+    )
     p_exp.add_argument(
         "--mode",
         choices=("full", "cheatsheet"),
@@ -132,7 +137,31 @@ def build_parser() -> argparse.ArgumentParser:
         "--font-dir",
         type=Path,
         default=None,
-        help="Optional directory containing Vazirmatn-*.ttf fonts",
+        help="Optional directory containing Vazirmatn-*.ttf / Sahel*.ttf fonts",
+    )
+    p_exp.add_argument(
+        "--lang",
+        choices=("fa", "en"),
+        default=None,
+        help="Override vault language (auto-detected from course.yaml)",
+    )
+    p_exp.add_argument(
+        "--book",
+        type=str,
+        default=None,
+        help="Export only a specific book_slug from course.yaml (e.g. baby-rudin)",
+    )
+    p_exp.add_argument(
+        "--site-url",
+        type=str,
+        default="https://atomathix.ir",
+        help="Base URL for QR codes and interactive lab links (default: https://atomathix.ir)",
+    )
+    p_exp.add_argument(
+        "--font",
+        choices=("vazirmatn", "sahel"),
+        default="vazirmatn",
+        help="Persian body font family (default: vazirmatn)",
     )
     p_exp.add_argument("--json", action="store_true", dest="as_json", help="Print JSON summary")
 
@@ -266,6 +295,10 @@ def main(argv: list[str] | None = None) -> int:
             mode=args.mode,
             compile_pdf=args.compile,
             font_dir=args.font_dir,
+            lang=args.lang,
+            book=args.book,
+            site_url=args.site_url,
+            font=args.font,
         )
         payload = {
             "masterTex": res.master_tex_path,

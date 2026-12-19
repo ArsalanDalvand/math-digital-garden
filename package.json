@@ -18,6 +18,7 @@
     "vendor:geogebra": "node scripts/vendor-geogebra.mjs",
     "labs:compile": "node tools/garden/compile_labs.mjs",
     "labs:posters": "node scripts/generate-lab-posters.mjs",
+    "mermaid:posters": "node scripts/render-mermaid-posters.mjs",
     "test": "pnpm --filter frontend test",
     "test:reader": "pnpm --filter frontend test:reader",
     "test:e2e": "playwright test",
