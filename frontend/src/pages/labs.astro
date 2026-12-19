@@ -11,6 +11,18 @@ export const prerender = false;
 const index = await getKnowledgeIndex();
 const posters = staticLabPosters as Record<string, string>;
 const fenceRe = /```(geogebra|ggb|mathplot)[ \t]*\r?\n([\s\S]*?)\r?\n```/gi;
+const noteBySlug = new Map(index.notes.map((n) => [n.slug, n]));
+
+const CHAPTER_LABELS: Record<string, { fa: string; en: string }> = {
+  'ch01-sentential-logic': { fa: 'فصل ۱ · منطق گزاره‌ای', en: 'Ch 1 · Sentential Logic' },
+  'ch02-quantificational-logic': { fa: 'فصل ۲ · منطق سوری', en: 'Ch 2 · Quantificational Logic' },
+  'ch03-proof-strategies': { fa: 'فصل ۳ · استراتژی‌های برهان', en: 'Ch 3 · Proof Strategies' },
+  'ch04-induction-and-recursion': { fa: 'فصل ۴ · استقرا و بازگشت', en: 'Ch 4 · Induction & Recursion' },
+  'ch05-sets-relations-functions': { fa: 'فصل ۵ · مجموعه‌ها و توابع', en: 'Ch 5 · Sets, Relations & Functions' },
+  'ch06-order-choice-and-countability': { fa: 'فصل ۶ · ترتیب و شمارایی', en: 'Ch 6 · Order & Countability' },
+  'ch07-real-and-euclidean-spaces': { fa: 'فصل ۱ رودین · اعداد حقیقی و مختلط', en: 'Rudin Ch 1 · Real & Complex Systems' },
+  'ch08-rudin-basic-topology': { fa: 'فصل ۲ رودین · توپولوژی مقدماتی', en: 'Rudin Ch 2 · Basic Topology' },
+};
 
 const initialLabs: LabCatalogItem[] = [];
 for (const note of index.notes) {
@@ -45,10 +57,23 @@ for (const note of index.notes) {
     } catch {}
   }
 
-  const visualizes = Array.isArray(rm.rel_visualizes)
+  const rawVisualizes = Array.isArray(rm.rel_visualizes)
     ? rm.rel_visualizes.filter((x): x is string => typeof x === 'string').slice(0, 6)
     : [];
+  const visualizes = rawVisualizes.map((vSlug) => {
+    const lookupKey = lang === 'en' && !vSlug.endsWith('--en') ? `${vSlug}--en` : vSlug;
+    const target = noteBySlug.get(lookupKey) ?? noteBySlug.get(vSlug);
+    return {
+      slug: target?.slug ?? vSlug,
+      title: target ? localizedNoteTitle(target, lang) : vSlug,
+    };
+  });
   const chapter = note.chapter_slug || '';
+  const chMetaTitle = String(
+    (lang === 'en' ? rm.chapter_title_en : rm.chapter_title_fa) || '',
+  ).trim();
+  const chapterLabel =
+    chMetaTitle || (CHAPTER_LABELS[chapter] ? CHAPTER_LABELS[chapter][lang] : chapter);
 
   initialLabs.push({
     slug: note.slug,
@@ -56,6 +81,7 @@ for (const note of index.notes) {
     slogan: String((lang === 'en' ? rm.slogan_en : rm.slogan_fa) || rm.slogan_fa || rm.slogan_en || ''),
     lang,
     chapter,
+    chapterLabel,
     labIds,
     engines: engines.size > 0 ? Array.from(engines) : ['GeoGebra'],
     visualizes,

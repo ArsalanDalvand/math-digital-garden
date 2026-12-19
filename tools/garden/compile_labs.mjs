@@ -28,7 +28,7 @@ import {
 } from '../../frontend/src/lib/geogebra/expression-eval.mjs';
 import { lintGeoGebraBlocks } from '../../frontend/src/lib/geogebra/geogebra-lint.mjs';
 
-const COMPILER_VERSION = 1;
+const COMPILER_VERSION = 2;
 const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 const PUBLIC_DIR = path.join(REPO_ROOT, 'frontend/public');
 const SKIP_DIRS = new Set(['node_modules', '.git', '.garden-cache', 'Templates', '_pipeline', 'dist']);
@@ -284,6 +284,39 @@ const OBJ_SCRIPT_RE=/^(?:SetValue|SetColor|SetLineThickness|SetLineStyle|SetPoin
 const ASSIGN_LHS_RE=/^\\s*([a-zA-Z_][a-zA-Z0-9_]*)\\s*(?:\\([^)]*\\))?\\s*=/;
 const RESERVED_COORDS=new Set(['x','y','z']);
 const LOWER_FUNCS=/\\b(max|min|sequence|segment|circle|polygon|curve|element|slider|setvalue|setcolor)\\s*\\(/;
+const LOWER_PT_TUPLE=/^\\s*([a-z][a-zA-Z0-9_]{0,63})\\s*=\\s*\\(\\s*[^,()]+\\s*,\\s*[^,()]+\\s*\\)\\s*$/;
+
+function applyCoord(api, b, eq, w, h) {
+  if (!api || !Array.isArray(b) || b.length !== 4 || typeof api.setCoordSystem !== 'function') return;
+  let x0 = b[0], x1 = b[1], y0 = b[2], y1 = b[3];
+  if (eq && w > 0 && h > 0) {
+    const dx = x1 - x0, dy = y1 - y0, tr = w / h;
+    if (dx > 0 && dy > 0) {
+      const cr = dx / dy;
+      if (cr < tr) {
+        const cx = (x0 + x1) / 2, nd = (dy * tr) / 2;
+        x0 = cx - nd; x1 = cx + nd;
+      } else if (cr > tr) {
+        const cy = (y0 + y1) / 2, nd = (dx / tr) / 2;
+        y0 = cy - nd; y1 = cy + nd;
+      }
+    }
+  }
+  api.setCoordSystem(x0, x1, y0, y1);
+}
+
+function hideManagedSliders(api, config) {
+  if (!api || !Array.isArray(config.controls) || config.showCanvasSliders === true || typeof api.setVisible !== 'function') return;
+  for (const ctrl of config.controls) {
+    if (!ctrl || !ctrl.name) continue;
+    try {
+      if (typeof api.exists === 'function' && !api.exists(ctrl.name)) continue;
+      if (typeof api.getObjectType !== 'function' || api.getObjectType(ctrl.name) === 'numeric') {
+        api.setVisible(ctrl.name, false);
+      }
+    } catch {}
+  }
+}
 
 function runClassifiedCmd(api, cmd, idx) {
   const s = String(cmd || '').trim();
@@ -361,6 +394,17 @@ function runClassifiedCmd(api, cmd, idx) {
         suggestion: 'Verify arguments/domain passed to "' + lhs + '" exist and are non-degenerate.'
       };
     }
+    const pm = LOWER_PT_TUPLE.exec(s);
+    if (pm && !/^(?:vec|v_)/.test(lhs) && typeof api.getObjectType === 'function' && api.getObjectType(lhs) === 'vector') {
+      return {
+        ok: false,
+        commandIndex: idx,
+        command: s,
+        errorKind: 'vector_trap',
+        message: 'Lowercase "' + lhs + ' = (x, y)" compiled as a vector from the origin instead of a point.',
+        suggestion: 'Capitalize the first letter: "' + lhs[0].toUpperCase() + lhs.slice(1) + ' = ...".'
+      };
+    }
   }
   return { ok: true, lhs: am ? am[1] : null };
 }
@@ -425,9 +469,8 @@ window.__compileGeoGebraLab = async function(payload) {
               if (!res.ok) initErrors.push(res);
               else if (res.lhs) constructed.push(res.lhs);
             }
-            if (Array.isArray(config.bounds) && config.bounds.length === 4 && typeof api.setCoordSystem === 'function') {
-              api.setCoordSystem(config.bounds[0], config.bounds[1], config.bounds[2], config.bounds[3]);
-            }
+            hideManagedSliders(api, config);
+            applyCoord(api, config.bounds, config.equalAxes, w, h);
 
             // State sweeps (presets / :param / edge values)
             const varNames = Array.from(new Set([
@@ -474,14 +517,25 @@ window.__compileGeoGebraLab = async function(payload) {
               });
             }
 
-            await new Promise(r => setTimeout(r, 120));
+            // Restore showcase posterState (or defaults) before capturing PNG poster
+            const posterVals = payload.posterValues || {};
+            for (const [k, v] of Object.entries(posterVals)) {
+              const num = typeof v === 'boolean' ? (v ? 1 : 0) : Number(v);
+              if (Number.isFinite(num) && typeof api.setValue === 'function') {
+                try { api.setValue(k, num); } catch {}
+              }
+            }
+            hideManagedSliders(api, config);
+            applyCoord(api, config.bounds, config.equalAxes, w, h);
+
+            await new Promise(r => setTimeout(r, 150));
             const canvas = stage.querySelector('canvas');
             const rect = canvas ? canvas.getBoundingClientRect() : null;
             const canvasRatio = rect && w > 0 ? rect.width / w : 0;
 
             let posterBase64 = '';
             if (capturePoster && typeof api.getPNGBase64 === 'function') {
-              try { posterBase64 = api.getPNGBase64(1.5, false, 150) || ''; } catch {}
+              try { posterBase64 = api.getPNGBase64(2, false, 300) || ''; } catch {}
             } else if (typeof api.getPNGBase64 === 'function') {
               try { posterBase64 = api.getPNGBase64(1, false, 72) || ''; } catch {}
             }
@@ -492,6 +546,7 @@ window.__compileGeoGebraLab = async function(payload) {
               canvasRatio,
               hasCanvas: Boolean(rect && rect.width > 0 && rect.height > 0),
               hasPng: Boolean(posterBase64 && posterBase64.length > 20),
+              posterBytes: posterBase64 ? Math.floor((posterBase64.replace(/^data:image\\/png;base64,/, '').length * 3) / 4) : 0,
               posterBase64: capturePoster ? posterBase64 : '',
             });
           })().catch(reject);
@@ -788,6 +843,13 @@ async function main() {
       for (const lab of pendingLabs) {
         labsCompiled += 1;
         const states = buildTestStates(lab.config, lab.params);
+        const defaultState = states[0]?.values || {};
+        const posterValues = {
+          ...defaultState,
+          ...(lab.config.posterState && typeof lab.config.posterState === 'object'
+            ? lab.config.posterState
+            : {}),
+        };
         let result;
         try {
           result = await page.evaluate(
@@ -795,6 +857,7 @@ async function main() {
             {
               config: lab.config,
               states,
+              posterValues,
               codebase: harness.codebase,
               capturePoster: Boolean(lab.posterFile),
               timeoutMs,
@@ -836,7 +899,7 @@ async function main() {
 
         labErrs.push(...evaluateNodeSideChecks(lab, result.stateResults || []));
 
-        if (!result.hasCanvas || !result.hasPng) {
+        if (!result.hasCanvas || !result.hasPng || (lab.posterFile && (result.posterBytes || 0) <= 4000)) {
           labErrs.push({
             severity: 'error',
             code: 'GGB-RT-CANVAS',
@@ -847,8 +910,8 @@ async function main() {
             phase: 'render',
             commandIndex: null,
             command: null,
-            message: 'GeoGebra canvas rendered empty or PNG export returned blank.',
-            suggestion: 'Check width, height, bounds, and appName.',
+            message: 'GeoGebra canvas rendered empty or PNG export returned blank/too small.',
+            suggestion: 'Check width, height, bounds, posterState, and appName.',
           });
         } else if (
           lab.config.appName === 'geometry' &&

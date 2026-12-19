@@ -1021,6 +1021,18 @@ chapters:
             "::::step[1. d_1(x, y) = (x - y)^2 Is Not a Metric]\n"
             "Test triangle inequality.:sidenote[Use the `mode` slider for $\\sqrt{2}$.]\n"
             "::::\n\n"
+            "```geogebra\n"
+            'id: "en-lab-demo"\n'
+            "appName: geometry\n"
+            "caption: 'Demo lab caption'\n"
+            "explain:\n"
+            "  - text: 'Blue circle locus.'\n"
+            "    color: '#2563eb'\n"
+            "    tag: 'Circle'\n"
+            "  - text: 'Emerald bisector.'\n"
+            "    color: '#0d9488'\n"
+            "    tag: 'Line'\n"
+            "```\n\n"
             "```python\nx = 1\n```\n",
         ),
         encoding="utf-8",
@@ -1038,3 +1050,6 @@ chapters:
     assert r"\footnote{" in en_tex
     assert r"\lr{" not in en_tex
     assert r"\begin{latin}" not in en_tex
+    assert r"\textcolor[HTML]{2563EB}{$\blacksquare$}" in en_tex
+    assert r"\textcolor[HTML]{0D9488}{$\blacksquare$}" in en_tex
+    assert r"\begin{visuallabbox}" in en_tex

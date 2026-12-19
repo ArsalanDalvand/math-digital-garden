@@ -9,6 +9,9 @@ import { validateExpression } from './expression-eval.mjs';
 const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})([a-zA-Z0-9_-]*)/;
 const ASSIGN_VAR_RE = /^\s*([a-zA-Z_][a-zA-Z0-9_]{0,63})\s*(?:=|\([^)]*\)\s*=)/;
 const RESERVED_AXIS_ASSIGN_RE = /^\s*(x|y|z)\s*=\s*(?:Slider\s*\(|[-+]?\d)/;
+const LOWERCASE_POINT_TUPLE_RE =
+  /^\s*([a-z][a-zA-Z0-9_]{0,63})\s*=\s*\(\s*[^,()]+\s*,\s*[^,()]+\s*\)\s*$/;
+const INTENTIONAL_VECTOR_PREFIX_RE = /^(?:vec|v_)/;
 const LOWERCASE_GGB_FUNC_RE =
   /\b(max|min|sequence|segment|circle|polygon|curve|element|slider|setvalue|setcolor|setlinethickness|setlinestyle|setpointsize|setfilling|setconditiontoshowobject|zoomin|showaxes|showgrid)\s*\(/;
 const CAP_MAP = {
@@ -257,6 +260,17 @@ export function lintGeoGebraBlocks(markdownText, opts = {}) {
                   severity: 'error',
                   code: 'GGB-007',
                   message: `دستور GeoGebra باید با حرف بزرگ نوشته شود: «${fn}(...)» ← «${fixed}(...)».`,
+                });
+              }
+              const ptMatch = LOWERCASE_POINT_TUPLE_RE.exec(trimmed);
+              if (ptMatch && !INTENTIONAL_VECTOR_PREFIX_RE.test(ptMatch[1])) {
+                const vname = ptMatch[1];
+                const suggested = vname[0].toUpperCase() + vname.slice(1);
+                issues.push({
+                  line: activeStartLine,
+                  severity: 'error',
+                  code: 'GGB-009',
+                  message: `نام «${vname} = (x, y)» با حرف کوچک در GeoGebra به‌جای نقطه به‌صورت بردار از مبدأ رسم می‌شود؛ از «${suggested}» استفاده کنید.`,
                 });
               }
             }

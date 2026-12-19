@@ -2755,6 +2755,23 @@ article.note ol.is-flashcard-mode > li.is-revealed {
   object-fit: contain;
   background: var(--surface-subtle);
   border-bottom: 1px solid var(--border);
+  transition: filter 160ms ease;
+}
+
+:root[data-theme='dark'] .geogebra-poster,
+:root[data-theme='dark'] [data-lab-card] img {
+  filter: invert(0.9) hue-rotate(180deg);
+}
+
+:root[data-theme='sepia'] .geogebra-poster,
+:root[data-theme='sepia'] [data-lab-card] img {
+  filter: sepia(0.24) contrast(0.98);
+}
+
+[data-lab-card] img {
+  aspect-ratio: 5 / 3;
+  object-fit: contain;
+  transition: filter 160ms ease;
 }
 
 .geogebra-cmd-warn {

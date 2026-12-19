@@ -240,3 +240,106 @@ test('runCmd ignores successful scripting false returns, catches missing targets
   ]);
   assert.match(GEOGEBRA_FRAME_VERSION, /^[0-9a-f]{12}$/);
 });
+
+test('geogebraFrame supports equalAxes expansion, hideManagedSliders, lossless XML reset, and discrete non-tweening', async () => {
+  const config = {
+    appName: 'geometry',
+    width: 800,
+    height: 400, // 2:1 aspect ratio
+    bounds: [-2, 2, -2, 2], // 1:1 bounds -> equalAxes must expand X to [-4, 4]
+    equalAxes: true,
+    showAlgebraInput: false,
+    controls: [
+      { name: 'mode', type: 'segmented', default: 1 },
+      { name: 'k', type: 'slider', min: 0.4, max: 3, step: 0.1, default: 1.5 },
+    ],
+    commands: ['mode = Slider(1, 3, 1)', 'k = Slider(0.4, 3, 0.1)'],
+  };
+  const html = geogebraFrame(config, 'eq-tok');
+  const scripts = new JSDOM(html).window.document.querySelectorAll('script');
+  assert.equal(scripts.length, 2);
+
+  const listeners = {};
+  const messages = [];
+  const hidden = [];
+  const coordCalls = [];
+  const setValCalls = [];
+  let resetCalls = 0;
+  let restoredXml = null;
+  let appletOpts = null;
+
+  const context = {
+    innerWidth: 800,
+    innerHeight: 400,
+    addEventListener: (type, fn) => {
+      listeners[type] = fn;
+    },
+    window: {},
+    document: {
+      getElementById: () => ({ textContent: '' }),
+      documentElement: { setAttribute: () => {} },
+    },
+    parent: { postMessage: (m) => messages.push(m) },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    GGBApplet: class {
+      constructor(p) {
+        appletOpts = p;
+      }
+      inject() {
+        appletOpts.appletOnLoad({
+          evalCommand: () => true,
+          exists: (name) => name === 'mode' || name === 'k',
+          getObjectType: () => 'numeric',
+          setVisible: (name, vis) => {
+            if (!vis) hidden.push(name);
+          },
+          setCoordSystem: (...args) => coordCalls.push(args),
+          getXML: () => '<geogebra><snapshot/></geogebra>',
+          setXML: (xml) => {
+            restoredXml = xml;
+          },
+          reset: () => {
+            resetCalls += 1;
+          },
+          getValue: (name) => (name === 'mode' ? 1 : 1.5),
+          setValue: (name, v) => setValCalls.push([name, v]),
+          setSize: () => {},
+        });
+      }
+    },
+  };
+  context.window = context;
+
+  vm.runInNewContext(scripts[0].textContent || '', context);
+  context.boot();
+
+  assert.equal(appletOpts.showResetIcon, false);
+  assert.deepEqual(hidden.sort(), ['k', 'mode']);
+  assert.deepEqual(Array.from(coordCalls[0]), [-4, 4, -2, 2]);
+
+  // Discrete `mode` must be applied immediately during tween without waiting for animation frames
+  listeners.message({
+    source: context.parent,
+    data: {
+      type: 'garden:geogebra:rpc',
+      token: 'eq-tok',
+      reqId: 't1',
+      action: 'tween',
+      payload: { values: { mode: 3, k: 2.5 }, durationMs: 320 },
+    },
+  });
+  assert.ok(setValCalls.some(([n, v]) => n === 'mode' && v === 3));
+  assert.ok(!setValCalls.some(([n]) => n === 'k'));
+
+  // Lossless XML reset must call setXML(initialXml) instead of blanking api.reset()
+  listeners.message({
+    source: context.parent,
+    data: { type: 'garden:geogebra:rpc', token: 'eq-tok', reqId: 'r1', action: 'reset' },
+  });
+  assert.equal(restoredXml, '<geogebra><snapshot/></geogebra>');
+  assert.equal(resetCalls, 0);
+  assert.deepEqual(Array.from(coordCalls.at(-1)), [-4, 4, -2, 2]);
+});

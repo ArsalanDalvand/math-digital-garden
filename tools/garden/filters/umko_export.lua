@@ -940,7 +940,7 @@ local function handle_Div(el)
       "\\begin{visuallabbox}{" .. title_tex .. "}{" .. url .. "}",
     }
     if #poster > 0 then
-      local maxh = el.attributes["maxh"] or "0.40\\textheight"
+      local maxh = el.attributes["maxh"] or "0.42\\textheight"
       table.insert(
         parts,
         "\\begin{center}\\includegraphics[width=0.95\\linewidth,height=" .. maxh .. ",keepaspectratio]{" .. poster .. "}\\end{center}"
@@ -948,6 +948,54 @@ local function handle_Div(el)
     end
     if #cap_tex > 0 then
       table.insert(parts, "{\\small " .. cap_tex .. "}\\par")
+    end
+    local color_list = {}
+    local raw_colors = el.attributes["colors"] or ""
+    if #raw_colors > 0 then
+      local start_pos = 1
+      while true do
+        local comma = raw_colors:find(",", start_pos, true)
+        if comma then
+          table.insert(color_list, raw_colors:sub(start_pos, comma - 1))
+          start_pos = comma + 1
+        else
+          table.insert(color_list, raw_colors:sub(start_pos))
+          break
+        end
+      end
+    end
+    local legend_items = {}
+    local item_idx = 0
+    for _, blk in ipairs(el.content) do
+      if blk.t == "BulletList" then
+        for _, item in ipairs(blk.content) do
+          local item_inlines = {}
+          for _, sub in ipairs(item) do
+            if sub.t == "Plain" or sub.t == "Para" then
+              for _, inl in ipairs(sub.content) do
+                table.insert(item_inlines, inl)
+              end
+            end
+          end
+          if #item_inlines > 0 then
+            item_idx = item_idx + 1
+            local hex = color_list[item_idx] or ""
+            local rendered = pandoc.write(pandoc.Pandoc({ pandoc.Plain(item_inlines) }), "latex")
+            rendered = rendered:gsub("%s+$", "")
+            local swatch = hex:match("^[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]$")
+              and ("\\textcolor[HTML]{" .. hex:upper() .. "}{$\\blacksquare$}~")
+              or "$\\bullet$~"
+            table.insert(legend_items, swatch .. rendered)
+          end
+        end
+      end
+    end
+    if #legend_items > 0 then
+      table.insert(parts, "\\vspace{2pt}\\begin{list}{}{\\setlength{\\leftmargin}{0.6em}\\setlength{\\rightmargin}{0.6em}\\setlength{\\topsep}{2pt}\\setlength{\\itemsep}{1.5pt}\\setlength{\\parsep}{0pt}}\\footnotesize")
+      for _, li in ipairs(legend_items) do
+        table.insert(parts, "\\item[] " .. li)
+      end
+      table.insert(parts, "\\end{list}")
     end
     table.insert(parts, "\\end{visuallabbox}")
     return { pandoc.RawBlock("latex", table.concat(parts, "\n")) }

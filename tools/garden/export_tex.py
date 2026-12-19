@@ -1244,17 +1244,54 @@ def _preprocess_umko_markdown_for_latex(
         if abs_poster and abs_poster.lower().endswith(".png"):
             ratio = _png_aspect_ratio(Path(abs_poster))
             if ratio is not None:
-                if ratio > 1.15:
-                    maxh = "0.74\\textheight"
-                elif ratio > 0.70:
-                    maxh = "0.56\\textheight"
+                if fence_lang == "mermaid":
+                    if ratio > 1.15:
+                        maxh = "0.74\\textheight"
+                    elif ratio > 0.70:
+                        maxh = "0.56\\textheight"
+                elif ratio > 0.85:
+                    maxh = "0.50\\textheight"
+                else:
+                    maxh = "0.42\\textheight"
+
+        legend_lines: list[str] = []
+        legend_colors: list[str] = []
+        if fence_lang in {"geogebra", "ggb", "mathplot"}:
+            try:
+                parsed_cfg = yaml.safe_load(content)
+            except Exception:
+                parsed_cfg = None
+            raw_explain = parsed_cfg.get("explain") if isinstance(parsed_cfg, dict) else None
+            if isinstance(raw_explain, list):
+                for entry in raw_explain[:4]:
+                    if isinstance(entry, str) and entry.strip():
+                        legend_colors.append("")
+                        legend_lines.append(f"- {entry.strip()}")
+                    elif isinstance(entry, dict):
+                        txt = str(entry.get("text") or "").strip()
+                        if not txt:
+                            continue
+                        color = str(entry.get("color") or "").strip().lstrip("#")
+                        tag = str(entry.get("tag") or "").strip()
+                        if not re.fullmatch(r"[0-9a-fA-F]{6}", color):
+                            color = ""
+                        legend_colors.append(color.upper())
+                        if tag:
+                            legend_lines.append(f"- **{tag}:** {txt}")
+                        else:
+                            legend_lines.append(f"- {txt}")
+
+        colors_attr = ",".join(legend_colors)
         attrs = (
             f'.umko-lab title="{_escape_pandoc_attr(title)}" '
             f'url="{_escape_pandoc_attr(online_url)}" '
             f'poster="{_escape_pandoc_attr(abs_poster)}" '
             f'maxh="{maxh}" '
+            f'colors="{colors_attr}" '
             f'caption="{_escape_pandoc_attr(desc)}"'
         )
+        if legend_lines:
+            return f"\n:::: {{{attrs}}}\n" + "\n".join(legend_lines) + "\n::::\n"
         return f"\n:::: {{{attrs}}}\n::::\n"
 
     body = re.sub(

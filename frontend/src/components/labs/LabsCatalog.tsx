@@ -2,15 +2,21 @@ import { Compass, CheckCircle2, Search, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { loadAllLabStates, type LabStateMap } from '../../lib/geogebra/state-store';
 
+export interface LabVisualizeLink {
+  slug: string;
+  title: string;
+}
+
 export interface LabCatalogItem {
   slug: string;
   title: string;
   slogan: string;
   lang: 'fa' | 'en';
   chapter: string;
+  chapterLabel?: string;
   labIds: string[];
   engines: string[];
-  visualizes: string[];
+  visualizes: Array<string | LabVisualizeLink>;
   poster: string;
   missionCount: number;
   hasPoe: boolean;
@@ -50,7 +56,10 @@ export default function LabsCatalog({ initialLabs }: { initialLabs: LabCatalogIt
         item.title.toLowerCase().includes(q) ||
         item.slogan.toLowerCase().includes(q) ||
         item.chapter.toLowerCase().includes(q) ||
-        item.visualizes.some((v) => v.toLowerCase().includes(q))
+        (item.chapterLabel || '').toLowerCase().includes(q) ||
+        item.visualizes.some((v) =>
+          (typeof v === 'string' ? v : `${v.title} ${v.slug}`).toLowerCase().includes(q),
+        )
       );
     });
   }, [enriched, langFilter, onlyRemaining, query]);
@@ -137,22 +146,30 @@ export default function LabsCatalog({ initialLabs }: { initialLabs: LabCatalogIt
             <div className="flex flex-1 flex-col gap-2 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="rounded bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
-                  {item.engines.join(' · ')} {item.chapter ? `· ${item.chapter}` : ''}
+                  {item.engines.join(' · ')}
+                  {item.chapterLabel || item.chapter ? ` · ${item.chapterLabel || item.chapter}` : ''}
                 </span>
-                {item.missionCount > 0 && (
-                  <span
-                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold ${
-                      item.isComplete
-                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                        : 'bg-primary/10 text-primary'
-                    }`}
-                  >
-                    <CheckCircle2 size={12} aria-hidden="true" />
-                    {item.lang === 'en'
-                      ? `${item.completedCount}/${item.missionCount} missions`
-                      : `${item.completedCount} از ${item.missionCount} مأموریت`}
-                  </span>
-                )}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {item.hasPoe && (
+                    <span className="inline-flex items-center rounded bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                      {item.lang === 'en' ? 'POE' : 'پیش‌بینی–مشاهده'}
+                    </span>
+                  )}
+                  {item.missionCount > 0 && (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold ${
+                        item.isComplete
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-primary/10 text-primary'
+                      }`}
+                    >
+                      <CheckCircle2 size={12} aria-hidden="true" />
+                      {item.lang === 'en'
+                        ? `${item.completedCount}/${item.missionCount} missions`
+                        : `${item.completedCount} از ${item.missionCount} مأموریت`}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <h3 className="m-0 text-base font-bold">
@@ -170,15 +187,19 @@ export default function LabsCatalog({ initialLabs }: { initialLabs: LabCatalogIt
 
               <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-2">
                 <div className="flex flex-wrap gap-1.5">
-                  {item.visualizes.slice(0, 3).map((v) => (
-                    <a
-                      key={v}
-                      href={`/notes/${encodeURIComponent(v)}`}
-                      className="rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground no-underline hover:border-primary/40 hover:text-foreground"
-                    >
-                      {v}
-                    </a>
-                  ))}
+                  {item.visualizes.slice(0, 3).map((v) => {
+                    const slug = typeof v === 'string' ? v : v.slug;
+                    const label = typeof v === 'string' ? v : v.title;
+                    return (
+                      <a
+                        key={slug}
+                        href={`/notes/${encodeURIComponent(slug)}`}
+                        className="rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground no-underline hover:border-primary/40 hover:text-foreground"
+                      >
+                        {label}
+                      </a>
+                    );
+                  })}
                 </div>
                 <a
                   href={`/notes/${encodeURIComponent(item.slug)}`}

@@ -416,7 +416,7 @@ export function parseGeoGebra(raw, assets = [], opts = {}) {
   }
   if (
     !Array.isArray(config.commands) ||
-    config.commands.length > 120 ||
+    config.commands.length > 220 ||
     !config.commands.every(/** @param {unknown} c */ (c) => typeof c === 'string' && c.length <= 2000)
   ) {
     throw new Error('Invalid list');
@@ -449,6 +449,8 @@ export function parseGeoGebra(raw, assets = [], opts = {}) {
     'enable3d',
     'enableCAS',
     'textmode',
+    'equalAxes',
+    'showCanvasSliders',
   ];
   const strings = [
     'id',
@@ -467,6 +469,7 @@ export function parseGeoGebra(raw, assets = [], opts = {}) {
     'clickToLoad',
     'themeMode',
     'bounds',
+    'posterState',
     'watch',
     'controls',
     'readouts',
@@ -528,6 +531,20 @@ export function parseGeoGebra(raw, assets = [], opts = {}) {
     ) {
       throw new Error('Invalid bounds [xmin, xmax, ymin, ymax]');
     }
+  }
+  if (config.posterState !== undefined) {
+    if (!config.posterState || typeof config.posterState !== 'object' || Array.isArray(config.posterState)) {
+      throw new Error('Invalid posterState object');
+    }
+    /** @type {Record<string, number | boolean>} */
+    const cleanPosterState = {};
+    for (const [k, v] of Object.entries(config.posterState)) {
+      if (!IDENTIFIER_RE.test(k)) throw new Error(`Invalid posterState param key: ${k}`);
+      if (typeof v === 'boolean') cleanPosterState[k] = v;
+      else if (typeof v === 'number' && Number.isFinite(v)) cleanPosterState[k] = v;
+      else throw new Error(`Invalid posterState param value for ${k}`);
+    }
+    config.posterState = cleanPosterState;
   }
   if (config.watch !== undefined) {
     if (

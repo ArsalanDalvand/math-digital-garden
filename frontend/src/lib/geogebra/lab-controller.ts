@@ -54,6 +54,9 @@ export interface ParsedLabConfig extends MathPlotConfig {
   enable3d?: boolean;
   enableCAS?: boolean;
   showAlgebraInput?: boolean;
+  equalAxes?: boolean;
+  showCanvasSliders?: boolean;
+  posterState?: Record<string, number | boolean>;
 }
 
 interface LabInstanceRecord {
@@ -340,15 +343,22 @@ function setupFigure(figure: HTMLElement, idxFallback: number): void {
   const resetBtn = makeBtn(isEn ? 'Reset' : 'بازنشانی', 'data-geogebra-reset');
   resetBtn.disabled = true;
   resetBtn.addEventListener('click', async () => {
+    snapshotCtrl.clear();
     if (handle?.isReady()) {
       await handle.reset();
+      const defaults: Record<string, number> = {};
+      for (const c of config.controls ?? []) {
+        if (typeof c.default === 'number') defaults[c.name] = c.default;
+        else if (typeof c.default === 'boolean') defaults[c.name] = c.default ? 1 : 0;
+        else if (typeof c.min === 'number') defaults[c.name] = c.min;
+      }
       if (deckCtrl) {
-        const defaults: Record<string, number> = {};
-        for (const c of config.controls ?? []) {
-          if (typeof c.default === 'number') defaults[c.name] = c.default;
-          else if (typeof c.min === 'number') defaults[c.name] = c.min;
-        }
         deckCtrl.syncValues(defaults);
+      }
+      syncExplainState(defaults);
+      updateLabState(labId, { values: defaults });
+      if (config.bounds) {
+        await handle.setBounds(config.bounds);
       }
       return;
     }

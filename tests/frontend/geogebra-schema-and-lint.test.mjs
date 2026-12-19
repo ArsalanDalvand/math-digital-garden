@@ -161,3 +161,36 @@ explain:
   assert.equal(ggb8.length, 2, `Expected 2 GGB-008 warnings (caption R^2 + unescaped explain), got ${JSON.stringify(ggb8)}`);
   assert.equal(ggb5.length, 1, `Expected nested :param to trigger GGB-005, got ${JSON.stringify(ggb5)}`);
 });
+
+test('schema accepts equalAxes, showCanvasSliders, posterState, >120 commands, and linter flags GGB-009 point-as-vector traps', () => {
+  const manyCmds = Array.from({ length: 130 }, (_, i) => `p${i} = ${i}`).join('\n  - ');
+  const cfg = parseGeoGebra(`
+id: "vec-schema-ok"
+appName: geometry
+equalAxes: true
+showCanvasSliders: false
+posterState: { n: 3, showRays: true }
+commands:
+  - ${manyCmds}
+caption: "Large lab"
+`);
+  assert.equal(cfg.equalAxes, true);
+  assert.equal(cfg.showCanvasSliders, false);
+  assert.deepEqual(cfg.posterState, { n: 3, showRays: true });
+  assert.equal(cfg.commands.length, 130);
+
+  const md = `
+\`\`\`geogebra
+id: "vec-trap-demo"
+commands:
+  - "headPt = (1, 2)"
+  - "supPt = (2, 0)"
+  - "HeadPt = (1, 2)"
+  - "vecAB = (3, 4)"
+  - "v_dir = (0, 1)"
+caption: "Vector trap test"
+\`\`\`
+`;
+  const ggb9 = lintGeoGebraBlocks(md).filter((i) => i.code === 'GGB-009');
+  assert.equal(ggb9.length, 2, `Expected 2 GGB-009 errors (headPt, supPt), got ${JSON.stringify(ggb9)}`);
+});
