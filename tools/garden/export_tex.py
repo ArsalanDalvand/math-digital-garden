@@ -19,6 +19,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -656,8 +657,11 @@ def _normalize_title_math(title: str, lang: str) -> str:
             (r"\b([krtx])\s*([=<>])\s*(\d+)\b", r"$\1 \2 \3$"),
             (r"\bt\s*>\s*1\b", r"$t > 1$"),
             (r"\br\^2\b", r"$r^2$"),
-            (r"\bR\^k\b", r"$\\mathbb{R}^k$"),
-            (r"\bR\^([0-9]+)\b", r"$\\mathbb{R}^{\1}$"),
+            (r"2\^\{sqrt\(2\)\}", r"$2^{\\sqrt{2}}$"),
+            (r"\bsqrt\((\d+)\)", r"$\\sqrt{\1}$"),
+            (r"\bR\^([0-9kmn]+)\b", r"$\\mathbb{R}^{\1}$"),
+            (r"\bR_l\b", r"$\\mathbb{R}_\\ell$"),
+            (r"\bl\^2\b", r"$\\ell^2$"),
             (r"\bQ\^k\b", r"$\\mathbb{Q}^k$"),
             (r"\bC\^([0-9n]+)\b", r"$\\mathbb{C}^{\1}$"),
             (r"\bb\^x\b", r"$b^x$"),
@@ -698,31 +702,236 @@ def _normalize_title_math(title: str, lang: str) -> str:
     return "".join(out)
 
 
-def _normalize_ascii_math_feedback(text: str) -> str:
-    """Convert plain-ASCII math fragments inside quiz YAML feedback into clean inline LaTeX."""
-    if not text:
-        return ""
-    parts = re.split(r"(\$[^$]+\$)", text)
+def _replace_unicode_math_outside_latex(body: str) -> str:
+    """Convert non-Vazirmatn Unicode math symbols & bare `{x_n}` outside code/math to LaTeX."""
+    sym_map = (
+        ("⟹", r"$\implies$"),
+        ("⟺", r"$\iff$"),
+        ("⇒", r"$\implies$"),
+        ("⇔", r"$\iff$"),
+        ("→", r"$\to$"),
+        ("∩", r"$\cap$"),
+        ("∪", r"$\cup$"),
+        ("⊆", r"$\subseteq$"),
+        ("⊇", r"$\supseteq$"),
+        ("∈", r"$\in$"),
+        ("∉", r"$\notin$"),
+        ("≠", r"$\neq$"),
+        ("≤", r"$\le$"),
+        ("≥", r"$\ge$"),
+        ("∅", r"$\emptyset$"),
+        ("∞", r"$\infty$"),
+        ("√2", r"$\sqrt{2}$"),
+        ("√3", r"$\sqrt{3}$"),
+        ("×", r"$\times$"),
+    )
+    parts = _PROTECTED_SPLIT_RE.split(body)
     out: list[str] = []
     for idx, part in enumerate(parts):
         if idx % 2 == 1:
             out.append(part)
             continue
         s = part
-        s = s.replace("=>", r"$\implies$").replace("<=>", r"$\iff$")
-        s = re.sub(r"\b1\s*=\s*1\^2\s*>\s*0\b", r"$1 = 1^2 > 0$", s)
-        s = re.sub(r"\bn\(y\s*-\s*x\)\s*>\s*1\b", r"$n(y - x) > 1$", s)
-        s = re.sub(r"\bn\(y\s*\+\s*nx\s*>\s*1\s*\+\s*nx\b", r"$n(y + nx > 1 + nx$", s)
-        s = re.sub(r"\binf\s+E\s*<=\s*x\s*<=\s*sup\s+E\b", r"$\\inf E \\le x \\le \\sup E$", s)
-        s = re.sub(r"\bsup\s+L\s*=\s*inf\s+E\b", r"$\\sup L = \\inf E$", s)
-        s = re.sub(r"\binf\s+E\s*=\s*0\b", r"$\\inf E = 0$", s)
-        s = re.sub(r"\bm\s*>\s*nx\b", r"$m > nx$", s)
-        s = re.sub(r"\bE\s*=\s*\(0,\s*1\)", r"$E = (0, 1)$", s)
-        s = re.sub(r"(?<!\$)-1\s*<\s*0(?!\$)", r"$-1 < 0$", s)
-        s = re.sub(r"\b([a-zA-Z])\s*<=\s*([a-zA-Z0-9]+)", r"$\1 \\le \2$", s)
-        s = re.sub(r"\b([a-zA-Z])\s*>=\s*([a-zA-Z0-9]+)", r"$\1 \\ge \2$", s)
+        for ch, rep in sym_map:
+            if ch in s:
+                s = s.replace(ch, rep)
+        # Bare `{x_n}` in prose (e.g. Bergman remark on Rudin 2.7)
+        s = re.sub(r"(?<!\$)\{([a-zA-Z]_[a-zA-Z0-9]+)\}(?!\$)", r"$\\{\1\\}$", s)
         out.append(s)
     return "".join(out)
+
+
+def _normalize_ascii_math_prose(text: str, lang: str = "fa") -> str:
+    """Convert plain-ASCII & Unicode math fragments in quiz/sidenote prose to inline LaTeX."""
+    if not text:
+        return ""
+    # Preserve inline backticks and existing `$...$` segments untouched
+    tok_split = re.compile(r"(`[^`\n]+`|\$[^$\n]+\$)")
+    parts = tok_split.split(text)
+
+    # Ordered longest/most-specific rules first; re-split on `$...$` between passes
+    # so no pattern ever nests `$` inside an already-wrapped `$...$` span.
+    pats: tuple[tuple[str, str], ...] = (
+        # Long quiz & Dedekind / topology compound expressions
+        (
+            r"nx\s*<\s*m\s*<=\s*nx\s*\+\s*1\s*<\s*nx\s*\+\s*n\(y\s*-\s*x\)\s*=\s*ny",
+            r"$nx < m \\le nx + 1 < nx + n(y - x) = ny$",
+        ),
+        (
+            r"b\^n\s*-\s*a\^n\s*<\s*\(b\s*-\s*a\)\s*n\s*b\^\{n-1\}",
+            r"$b^n - a^n < (b - a) n b^{n-1}$",
+        ),
+        (
+            r"\(z\s*\+\s*w\)\(bar\s+z\s*\+\s*bar\s+w\)\s*\+\s*"
+            r"\(z\s*-\s*w\)\(bar\s+z\s*-\s*bar\s+w\)",
+            r"$(z+w)(\\bar z + \\bar w) + (z-w)(\\bar z - \\bar w)$",
+        ),
+        (
+            r"\{\(sqrt\(2\)\s*\+\s*1/n,\s*sqrt\(3\)\)\s*(?:∩|intersect)\s*Q\}",
+            r"$\\{(\\sqrt{2} + 1/n, \\sqrt{3}) \\cap \\mathbb{Q}\\}$",
+        ),
+        (
+            r"K\s*=\s*Q\s*(?:∩|intersect)\s*\[sqrt\(2\),\s*sqrt\(3\)\]",
+            r"$K = \\mathbb{Q} \\cap [\\sqrt{2}, \\sqrt{3}]$",
+        ),
+        (
+            r"K\s*=\s*Q\s*(?:∩|intersect)\s*\(sqrt\(2\),\s*sqrt\(3\)\)",
+            r"$K = \\mathbb{Q} \\cap (\\sqrt{2}, \\sqrt{3})$",
+        ),
+        (
+            r"\{y\s+in\s+Y\s*:\s*\|y\s*-\s*2\|\s*<\s*0\.5\}\s*=\s*\(1\.5,\s*2\]",
+            r"$\\{y \\in Y : |y - 2| < 0.5\\} = (1.5, 2]$",
+        ),
+        (
+            r"\{p\s*>\s*0\s*:\s*exists\s+r\s*>\s*0\s+with\s+\(p\+r\)\^\{-1\}\s+not\s+in\s+alpha\}",
+            r"$\\{p > 0 : \\exists r > 0 \\text{ with } (p+r)^{-1} \\notin \\alpha\\}$",
+        ),
+        (
+            r"\{p\s*>\s*0\s*:\s*exists\s+r\s*>\s*0",
+            r"$\\{p > 0 : \\exists r > 0$",
+        ),
+        (r"\{p\s+in\s+Q\s*:\s*p\s*<=\s*0\}", r"$\\{p \\in \\mathbb{Q} : p \\le 0\\}$"),
+        (r"\{p\s+in\s+Q\s*:\s*p\^2\s*<\s*2\}", r"$\\{p \\in \\mathbb{Q} : p^2 < 2\\}$"),
+        (r"\{x\s*:\s*min\(d\(0,x\),1\)\s*<=\s*1\}", r"$\\{x : \\min(d(0,x), 1) \\le 1\\}$"),
+        (
+            r"N_\{r,Y\}\(p\)\s*=\s*N_\{r,X\}\(p\)\s*intersect\s*Y",
+            r"$N_{r,Y}(p) = N_{r,X}(p) \\cap Y$",
+        ),
+        (r"delta\s*=\s*r\s*-\s*d\(p_0,\s*q\)\s*>\s*0", r"$\\delta = r - d(p_0, q) > 0$"),
+        (r"c\s+d1\s*<=\s*d2\s*<=\s*C\s+d1", r"$c d_1 \\le d_2 \\le C d_1$"),
+        (
+            r"Re\(z\)\s*<=\s*\|Re\(z\)\|\s*<=\s*\|z\|",
+            r"$\\operatorname{Re}(z) \\le |\\operatorname{Re}(z)| \\le |z|$",
+        ),
+        (r"\|x\|\s*<=\s*\|([pq])\|\s*\+\s*R\s*=\s*M", r"$|x| \\le |\1| + R = M$"),
+        (r"2\|z\|\^2\s*\+\s*2\|w\|\^2", r"$2|z|^2 + 2|w|^2$"),
+        (r"\|x\s*-\s*t\s*y\|\^2\s*=\s*0", r"$|x - ty|^2 = 0$"),
+        (r"\|x\s*-\s*t\s*y\|\^2", r"$|x - ty|^2$"),
+        (
+            r"t\s*=\s*\(x\s*\.\s*y\)/\|y\|\^2",
+            r"$t = (\\mathbf{x}\\cdot\\mathbf{y})/|\\mathbf{y}|^2$",
+        ),
+        (r"K_n\s*=\s*\{x_n,\s*x_\{n\+1\},\s*\.\.\.\}", r"$K_n = \\{x_n, x_{n+1}, \\dots\\}$"),
+        (r"X\s*=\s*\{x_1,\s*x_2,\s*\.\.\.\}", r"$X = \\{x_1, x_2, \\dots\\}$"),
+        (r"K_n\s*=\s*\[n,\s*\+?(?:infinity|infty)\)", r"$K_n = [n, +\\infty)$"),
+        (r"K_n\s*=\s*\(0,\s*1/n\)", r"$K_n = (0, 1/n)$"),
+        (r"E\s*=\s*\[0,\s*infinity\)", r"$E = [0, \\infty)$"),
+        (r"G\s*=\s*\(-sqrt\(2\),\s*sqrt\(2\)\)", r"$G = (-\\sqrt{2}, \\sqrt{2})$"),
+        (r"\(-sqrt\(2\),\s*sqrt\(2\)\)", r"$(-\\sqrt{2}, \\sqrt{2})$"),
+        (r"E\s*=\s*Y\s*intersect\s*G", r"$E = Y \\cap G$"),
+        (r"Y\s*=\s*\(0,\s*2\]", r"$Y = (0, 2]$"),
+        (r"E\s*=\s*\(0,\s*1\)", r"$E = (0, 1)$"),
+        (r"sup\(A\s*intersect\s*\[x,\s*y\]\)", r"$\\sup(A \\cap [x, y])$"),
+        (r"\(y\s*\+\s*h\)\^n\s*-\s*y\^n", r"$(y + h)^n - y^n$"),
+        (r"\(y\s*\+\s*h\)\^n", r"$(y + h)^n$"),
+        (r"n\(y\s*\+\s*1\)\^\{n-1\}", r"$n(y + 1)^{n-1}$"),
+        (r"\(p\+r\)\^\{-1\}", r"$(p+r)^{-1}$"),
+        (r"\(x\s*-\s*delta,\s*x\s*\+\s*delta\)", r"$(x - \\delta, x + \\delta)$"),
+        (r"\(alpha,\s*beta\)", r"$(\\alpha, \\beta)$"),
+        (r"\(a_k,\s*b_k\)", r"$(a_k, b_k)$"),
+        (r"\(1\.5,\s*2\]", r"$(1.5, 2]$"),
+        (r"\bA\s*=>\s*B\b", r"$A \\implies B$"),
+        (r"\bA\s*=>", r"$A \\implies$"),
+        (r"\bA\s*intersect\s*B\b", r"$A \\cap B$"),
+        (r"\bA\s*union\s*B\b", r"$A \\cup B$"),
+        (r"\binf\s+E\s*<=\s*x\s*<=\s*sup\s+E\b", r"$\\inf E \\le x \\le \\sup E$"),
+        (r"\binf\s+E\s*=\s*sup\s+L\b", r"$\\inf E = \\sup L$"),
+        (r"\bsup\s+L\s*=\s*inf\s+E\b", r"$\\sup L = \\inf E$"),
+        (r"\by\s*=\s*sup\s+E\b", r"$y = \\sup E$"),
+        (r"\binf\s+E\s*=\s*0\b", r"$\\inf E = 0$"),
+        (r"\bx\s*<\s*m/n\s*<\s*y\b", r"$x < m/n < y$"),
+        (r"\bx\s*-\s*y\^n\b", r"$x - y^n$"),
+        (r"\by\s*-\s*x\s*<=\s*1\b", r"$y - x \\le 1$"),
+        (r"\b1\s*=\s*1\^2\s*>\s*0\b", r"$1 = 1^2 > 0$"),
+        (r"\bi\^2\s*=\s*-1\s*<\s*0\b", r"$i^2 = -1 < 0$"),
+        (r"(?<!\$)-1\s*<\s*0(?!\$)", r"$-1 < 0$"),
+        (r"\bb\s*=\s*y\s*\+\s*h\s*<\s*y\s*\+\s*1\b", r"$b = y + h < y + 1$"),
+        (r"\by\s*\+\s*h\b", r"$y + h$"),
+        (r"\by\s*>\s*1\b", r"$y > 1$"),
+        (r"\ba\s*=\s*y\b", r"$a = y$"),
+        (r"\ba\s*<=\s*b\b", r"$a \\le b$"),
+        (r"\ba\s*<\s*b\b", r"$a < b$"),
+        (r"\bc\s*>=\s*0\b", r"$c \\ge 0$"),
+        (r"\bp\s*=\s*2\b", r"$p = 2$"),
+        (r"\bx\s*=\s*t\s*y\b", r"$x = ty$"),
+        (r"\bm\s*>\s*nx\b", r"$m > nx$"),
+        (r"\bx\s*=\s*0\.1\b", r"$x = 0.1$"),
+        (r"\by\s*=\s*0\.2\b", r"$y = 0.2$"),
+        (r"\bn\(y\s*-\s*x\)\s*>\s*1\b", r"$n(y - x) > 1$"),
+        (r"\bN_\{r,X\}\(p\)", r"$N_{r,X}(p)$"),
+        (r"\bN_\{r,Y\}\(p\)", r"$N_{r,Y}(p)$"),
+        (r"\bN_r\(p\)", r"$N_r(p)$"),
+        (r"\bN_R\(p\)", r"$N_R(p)$"),
+        (r"\bB_1\(0\)", r"$B_1(0)$"),
+        (r"\bmin\(d,\s*1\)", r"$\\min(d, 1)$"),
+        (r"\balpha\^\{-1\}", r"$\\alpha^{-1}$"),
+        (r"\b3\^\{-([mn])\}", r"$3^{-\1}$"),
+        (r"\(-1\)\^n", r"$(-1)^n$"),
+        (r"\b2\^\{sqrt\(2\)\}", r"$2^{\\sqrt{2}}$"),
+        (r"\bsqrt\((\d+)\)", r"$\\sqrt{\1}$"),
+        (r"\b2\^k\b", r"$2^k$"),
+        (r"\bR\^([0-9kmn]+)\b", r"$\\mathbb{R}^{\1}$"),
+        (r"\bR\+(?=\s|$|،|,|\.|;|:|\))", r"$\\mathbb{R}^+$"),
+        (r"\bR_l\b", r"$\\mathbb{R}_\\ell$"),
+        (r"\bl\^2\b", r"$\\ell^2$"),
+        (r"\bQ\^k\b", r"$\\mathbb{Q}^k$"),
+        (r"\bq_k\b", r"$q_k$"),
+        (r"\bE_n\b", r"$E_n$"),
+        (r"\bZ\s+in\s+R\b", r"$\\mathbb{Z} \\subset \\mathbb{R}$"),
+        (r"\b(?:intersect)\b", r"$\\cap$"),
+        (r"=>", r"$\\implies$"),
+        (r"<=>", r"$\\iff$"),
+        (r"\balpha\b", r"$\\alpha$"),
+        (r"\bbeta\b", r"$\\beta$"),
+        (r"\bgamma\b", r"$\\gamma$"),
+        (r"\bdelta\b", r"$\\delta$"),
+        (r"\b([a-zA-Z])\s*<=\s*([a-zA-Z0-9]+)", r"$\1 \\le \2$"),
+        (r"\b([a-zA-Z])\s*>=\s*([a-zA-Z0-9]+)", r"$\1 \\ge \2$"),
+        (r"<=", r"$\\le$"),
+        (r">=", r"$\\ge$"),
+    )
+
+    out: list[str] = []
+    for idx, part in enumerate(parts):
+        if idx % 2 == 1:
+            out.append(part)
+            continue
+        s = part
+        for pat, rep in pats:
+            chunks = re.split(r"(\$[^$]+\$)", s)
+            for ci in range(0, len(chunks), 2):
+                chunks[ci] = re.sub(pat, rep, chunks[ci])
+            s = "".join(chunks)
+        # Convert standalone `Q`, `R`, `C` safely (avoid touching `Q&A`!)
+        chunks = re.split(r"(\$[^$]+\$)", s)
+        for ci in range(0, len(chunks), 2):
+            chunks[ci] = re.sub(r"(?<![A-Za-z\\])Q(?![A-Za-z&])", r"$\\mathbb{Q}$", chunks[ci])
+            if lang == "fa":
+                chunks[ci] = re.sub(
+                    r"(?<=\s)([RC])(?=\s|$|،|,|\.|;|:|\))",
+                    lambda m: r"$\mathbb{R}$" if m.group(1) == "R" else r"$\mathbb{C}$",
+                    chunks[ci],
+                )
+            else:
+                chunks[ci] = re.sub(
+                    r"(?<=\b(?:in|of|on)\s)R(?=\s|$|,|\.|;|:|\))",
+                    r"$\\mathbb{R}$",
+                    chunks[ci],
+                )
+                chunks[ci] = re.sub(
+                    r"(?<=\b(?:in|is)\s)C(?=\s|$|,|\.|;|:|\))",
+                    r"$\\mathbb{C}$",
+                    chunks[ci],
+                )
+        s = "".join(chunks)
+        # Replace remaining Unicode math symbols in prose
+        out.append(_replace_unicode_math_outside_latex(s))
+    return "".join(out)
+
+
+def _normalize_ascii_math_feedback(text: str) -> str:
+    """Backwards-compatible wrapper for quiz YAML feedback math normalization."""
+    return _normalize_ascii_math_prose(text, "fa")
 
 
 def _strip_pipeline_tags(body: str) -> str:
@@ -840,6 +1049,18 @@ def _rewrite_v2_container_directives(body: str, note_slug: str, *, lang: str) ->
     return "\n".join(out)
 
 
+def _png_aspect_ratio(path: Path) -> float | None:
+    """Return height/width aspect ratio from a PNG IHDR header without PIL."""
+    try:
+        data = path.read_bytes()[:24]
+        if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+            return None
+        w, h = struct.unpack(">II", data[16:24])
+        return (h / w) if w > 0 else None
+    except OSError:
+        return None
+
+
 def _load_json_manifest(path: Path) -> dict[str, str]:
     if not path.is_file():
         return {}
@@ -920,7 +1141,8 @@ def _preprocess_umko_markdown_for_latex(
             lines.append(f"> {idx}. {str(opt.get('text') or '').strip()}")
             if opt.get("correct") is True:
                 correct_idx = idx
-                correct_fb = _normalize_ascii_math_feedback(str(opt.get("feedback") or "").strip())
+                fb_raw = str(opt.get("feedback") or "").strip()
+                correct_fb = _normalize_ascii_math_prose(fb_raw, lang)
         if include_solutions and correct_idx is not None:
             ans_title = "Answer Key" if lang == "en" else "کلید پاسخ"
             opt_lbl = f"Option {correct_idx}" if lang == "en" else f"گزینهٔ {correct_idx}"
@@ -991,10 +1213,19 @@ def _preprocess_umko_markdown_for_latex(
                     abs_poster = str(cand)
 
         desc = caption or ("" if abs_poster and fence_lang == "mermaid" else default_desc)
+        maxh = "0.40\\textheight"
+        if abs_poster and abs_poster.lower().endswith(".png"):
+            ratio = _png_aspect_ratio(Path(abs_poster))
+            if ratio is not None:
+                if ratio > 1.15:
+                    maxh = "0.74\\textheight"
+                elif ratio > 0.70:
+                    maxh = "0.56\\textheight"
         attrs = (
             f'.umko-lab title="{_escape_pandoc_attr(title)}" '
             f'url="{_escape_pandoc_attr(online_url)}" '
             f'poster="{_escape_pandoc_attr(abs_poster)}" '
+            f'maxh="{maxh}" '
             f'caption="{_escape_pandoc_attr(desc)}"'
         )
         return f"\n:::: {{{attrs}}}\n::::\n"
@@ -1014,31 +1245,43 @@ def _preprocess_umko_markdown_for_latex(
     # 5. Rewrite UMKO v2.0 container directives (:::theorem, :::::proof, ::::step, :::warrant, ...)
     body = _rewrite_v2_container_directives(body, note_slug, lang=lang)
 
-    # 5b. Process inline UMKO v2.0 directives outside code blocks (allowing $...$ inside [...])
-    code_only_split = re.compile(r"(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)")
+    # 5b. Process inline UMKO v2.0 directives outside fenced code blocks
+    # (allows inline backticks like `:sidenote[Use the `mode` slider ...]`!).
+    fenced_only_split = re.compile(r"(```[\s\S]*?```|~~~[\s\S]*?~~~)")
+    inline_dir_re = re.compile(
+        r":(hyp|goal|param|cloze|sidenote)\["
+        r"((?:[^\[\]\n]|\[\[[^\]\n]*\]\]|\[[^\[\]\n]*\])*)\]"
+        r"(?:\{([^}\n]*)\})?"
+    )
 
-    def _inline_dir_repl(dm: re.Match[str]) -> str:
-        dname, text, attr_str = dm.group(1), dm.group(2), dm.group(3) or ""
-        aid, _, _ = _parse_dir_attrs(attr_str)
-        if dname in ("hyp", "goal"):
-            tag = f"**({aid})** " if aid else ""
-            return f"{tag}{text}"
-        if dname == "cloze":
-            return f"**{text}**"
-        if dname == "param":
-            return f"*{text}*"
-        if dname == "sidenote":
-            return f"^[{text}]"
-        return text
+    def _process_inline_dirs_in_chunk(chunk: str) -> str:
+        def _repl(dm: re.Match[str]) -> str:
+            # Skip if match starts inside an inline code span (odd backticks earlier on same line)
+            line_start = chunk.rfind("\n", 0, dm.start()) + 1
+            if chunk[line_start : dm.start()].count("`") % 2 == 1:
+                return dm.group(0)
+            dname, text, attr_str = dm.group(1), dm.group(2), dm.group(3) or ""
+            aid, _, _ = _parse_dir_attrs(attr_str)
+            if dname in ("hyp", "goal"):
+                tag = f"**({aid})** " if aid else ""
+                return f"{tag}{text}"
+            if dname == "cloze":
+                return f"**{text}**"
+            if dname == "param":
+                return f"*{text}*"
+            if dname == "sidenote":
+                return f"^[{_normalize_ascii_math_prose(text, lang)}]"
+            return text
 
-    code_parts = code_only_split.split(body)
+        return inline_dir_re.sub(_repl, chunk)
+
+    code_parts = fenced_only_split.split(body)
     for cidx in range(0, len(code_parts), 2):
-        code_parts[cidx] = re.sub(
-            r":(hyp|goal|param|cloze|sidenote)\[((?:[^\[\]\n]|\[\[[^\]\n]*\]\]|\[[^\[\]\n]*\])*)\](?:\{([^}\n]*)\})?",
-            _inline_dir_repl,
-            code_parts[cidx],
-        )
+        code_parts[cidx] = _process_inline_dirs_in_chunk(code_parts[cidx])
     body = "".join(code_parts)
+
+    # 5c. Replace non-Vazirmatn Unicode math symbols & bare `{x_n}` outside code/math (0 tofu!)
+    body = _replace_unicode_math_outside_latex(body)
 
     # 6. Process legacy block anchors & wikilinks strictly outside code/math!
     parts = _PROTECTED_SPLIT_RE.split(body)
@@ -1145,6 +1388,14 @@ def _build_color_and_box_defs(lang: str) -> str:
     )
     spine_side = "leftrule=1.1mm, rightrule=0.2mm" if is_en else "rightrule=1.1mm, leftrule=0.2mm"
     marker = r"\triangleright" if is_en else r"\triangleleft"
+    mp_rule = (
+        ""
+        if is_en
+        else (
+            r"\def\mpfootnoterule{"
+            r"\kern-3pt\hbox to\linewidth{\hfill\rule{0.4\linewidth}{0.4pt}}\kern2.6pt}"
+        )
+    )
 
     return rf"""
 \definecolor{{umkoPrimary}}{{HTML}}{{163A5F}}
@@ -1159,6 +1410,7 @@ def _build_color_and_box_defs(lang: str) -> str:
 \definecolor{{umkoCodeBg}}{{HTML}}{{F1F5F9}}
 \definecolor{{umkoCodeBorder}}{{HTML}}{{CBD5E1}}
 
+\makeatletter
 \tcbset{{
   enhanced,
   breakable,
@@ -1166,10 +1418,11 @@ def _build_color_and_box_defs(lang: str) -> str:
   arc=2mm,
   left=4mm, right=4mm, top=2.6mm, bottom=2.6mm,
   fonttitle=\bfseries\small,
-  before skip=3.2mm, after skip=3.2mm,
+  before=\par\if@nobreak\else\addpenalty{{-50}}\fi\addvspace{{3.2mm}}\noindent,
+  after skip=3.2mm,
   toptitle=1.4mm, bottomtitle=1.4mm,
   parbox=false,
-  before upper={{\renewcommand{{\thempfootnote}}{{\fnsymbol{{mpfootnote}}}}}},
+  before upper={{\renewcommand{{\thempfootnote}}{{\fnsymbol{{mpfootnote}}}}{mp_rule}}},
   pad at break=2mm,
   overlay broken={{}}
 }}
@@ -1185,6 +1438,7 @@ def _build_color_and_box_defs(lang: str) -> str:
     \else
       \advance\umkoboxdepth by 1\relax
       \par\medskip
+      \Needspace{{4\baselineskip}}
       \noindent\textcolor{{#3}}{{\textbf{{${marker}$~##1}}}}\par\nobreak\smallskip
       \begin{{list}}{{}}{{
         \setlength{{\leftmargin}}{{{"4mm" if is_en else "1.5mm"}}}
@@ -1193,6 +1447,7 @@ def _build_color_and_box_defs(lang: str) -> str:
         \setlength{{\partopsep}}{{0pt}}
         \setlength{{\parsep}}{{0.4em}}
         \setlength{{\itemsep}}{{0pt}}
+        \@beginparpenalty=10000
       }}\item\relax
     \fi
   }}{{%
@@ -1206,6 +1461,7 @@ def _build_color_and_box_defs(lang: str) -> str:
     \fi
   }}%
 }}
+\makeatother
 
 % Core mathematical boxes
 \umkoDefineBox{{definitionbox}}{{umkoTeal!5}}{{umkoTeal}}{{coltitle=white, {spine_side}}}
@@ -1245,6 +1501,7 @@ def _build_color_and_box_defs(lang: str) -> str:
 % Visual lab / Mermaid box with QR code & scaled PNG poster
 \newenvironment{{visuallabbox}}[2]{{%
   \begin{{tcolorbox}}[
+    breakable=false,
     colback=white,
     colframe=umkoTeal,
     colbacktitle=umkoTeal,
@@ -1516,7 +1773,15 @@ def _build_umko_preamble(
                 r"ItalicFont=Sahel-Light, BoldItalicFont=Sahel-SemiBold]{Sahel}" "\n"
                 r"\setlatintextfont[Path=./fonts/, Extension=.ttf, Scale=0.94, "
                 r"UprightFont=Sahel, BoldFont=Sahel-Bold]{Sahel}" "\n"
-                r"\settextdigitfont[Path=./fonts/, Extension=.ttf, Scale=0.94]{Sahel}"
+                r"\settextdigitfont[Path=./fonts/, Extension=.ttf, Scale=0.94]{Sahel}" "\n"
+                r"\defpersianfont\umkolinkfont[Path=./fonts/, Extension=.ttf, Scale=0.94, "
+                r"Color=1D4E89, UprightFont=Sahel, BoldFont=Sahel-Bold]{Sahel}" "\n"
+                r"\deflatinfont\umkolinklatin[Path=./fonts/, Extension=.ttf, Scale=0.94, "
+                r"Color=1D4E89, UprightFont=Sahel, BoldFont=Sahel-Bold]{Sahel}" "\n"
+                r"\defpersianfont\umkourlfont[Path=./fonts/, Extension=.ttf, Scale=0.94, "
+                r"Color=0F6B6B, UprightFont=Sahel, BoldFont=Sahel-Bold]{Sahel}" "\n"
+                r"\deflatinfont\umkourllatin[Path=./fonts/, Extension=.ttf, Scale=0.94, "
+                r"Color=0F6B6B, UprightFont=Sahel, BoldFont=Sahel-Bold]{Sahel}"
             )
         elif has_local_fonts:
             fa_fonts = (
@@ -1527,12 +1792,29 @@ def _build_umko_preamble(
                 r"\setlatintextfont[Path=./fonts/, Extension=.ttf, Scale=0.93, "
                 r"UprightFont=Vazirmatn-Regular, BoldFont=Vazirmatn-Bold]{Vazirmatn-Regular}" "\n"
                 r"\settextdigitfont[Path=./fonts/, Extension=.ttf, Scale=0.93]{Vazirmatn-Regular}"
+                "\n"
+                r"\defpersianfont\umkolinkfont[Path=./fonts/, Extension=.ttf, Scale=0.93, "
+                r"Color=1D4E89, UprightFont=Vazirmatn-Regular, BoldFont=Vazirmatn-Bold]"
+                r"{Vazirmatn-Regular}" "\n"
+                r"\deflatinfont\umkolinklatin[Path=./fonts/, Extension=.ttf, Scale=0.93, "
+                r"Color=1D4E89, UprightFont=Vazirmatn-Regular, BoldFont=Vazirmatn-Bold]"
+                r"{Vazirmatn-Regular}" "\n"
+                r"\defpersianfont\umkourlfont[Path=./fonts/, Extension=.ttf, Scale=0.93, "
+                r"Color=0F6B6B, UprightFont=Vazirmatn-Regular, BoldFont=Vazirmatn-Bold]"
+                r"{Vazirmatn-Regular}" "\n"
+                r"\deflatinfont\umkourllatin[Path=./fonts/, Extension=.ttf, Scale=0.93, "
+                r"Color=0F6B6B, UprightFont=Vazirmatn-Regular, BoldFont=Vazirmatn-Bold]"
+                r"{Vazirmatn-Regular}"
             )
         else:
             fa_fonts = (
                 r"\settextfont[Scale=0.93]{Vazirmatn}" "\n"
                 r"\setlatintextfont[Scale=0.93]{Vazirmatn}" "\n"
-                r"\settextdigitfont[Scale=0.93]{Vazirmatn}"
+                r"\settextdigitfont[Scale=0.93]{Vazirmatn}" "\n"
+                r"\defpersianfont\umkolinkfont[Scale=0.93, Color=1D4E89]{Vazirmatn}" "\n"
+                r"\deflatinfont\umkolinklatin[Scale=0.93, Color=1D4E89]{Vazirmatn}" "\n"
+                r"\defpersianfont\umkourlfont[Scale=0.93, Color=0F6B6B]{Vazirmatn}" "\n"
+                r"\deflatinfont\umkourllatin[Scale=0.93, Color=0F6B6B]{Vazirmatn}"
             )
 
         sec_label_fmt = r"\beginL\thesection\endL"
@@ -1547,6 +1829,12 @@ def _build_umko_preamble(
         lang_and_font_block = rf"""\usepackage{{xepersian}}
 {fa_fonts}
 {mono_block}
+\makeatletter
+\newcommand{{\umkolinkstyle}}{{%
+  \umkolinkfont\let\xepersian@textdigitfont\umkolinkfont\let\latinfont\umkolinklatin}}
+\newcommand{{\umkourlstyle}}{{%
+  \umkourlfont\let\xepersian@textdigitfont\umkourlfont\let\latinfont\umkourllatin}}
+\makeatother
 \linespread{{1.46}}
 \def\partname{{بخش}}
 \def\chaptername{{فصل}}
@@ -1585,6 +1873,9 @@ def _build_umko_preamble(
 \usepackage{{calc}}
 \usepackage{{etoolbox}}
 \usepackage{{booktabs, array, longtable, multirow}}
+\setlength{{\LTpre}}{{6pt}}
+\setlength{{\LTpost}}{{8pt}}
+\usepackage{{needspace}}
 \usepackage{{adjustbox}}
 \usepackage{{tikz}}
 \usetikzlibrary{{calc, positioning, shapes.geometric}}
@@ -1655,7 +1946,7 @@ def _build_umko_preamble(
 \titlespacing*{{\section}}{{0pt}}{{18pt plus 4pt minus 2pt}}{{8pt}}
 
 \titleformat{{\subsection}}
-  {{{sec_align}\large\bfseries\color{{umkoTeal}}}}
+  {{\Needspace{{5\baselineskip}}{sec_align}\large\bfseries\color{{umkoTeal}}}}
   {{}}
   {{0pt}}
   {{}}

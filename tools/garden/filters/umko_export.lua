@@ -65,32 +65,132 @@ local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+-- Strip surrounding ASCII and UTF-8 Persian/typographic punctuation from a token.
+local function strip_outer_punct(text)
+  local s = text or ""
+  local changed = true
+  while changed and #s > 0 do
+    changed = false
+    -- Leading single-byte ASCII punctuation
+    local ns = s:gsub("^[%(%[%{<\"'`]+", "")
+    if ns ~= s then s = ns; changed = true end
+    -- Leading multi-byte UTF-8 punctuation: « (“ ” ‘ ’)
+    for _, p in ipairs({ "«", "“", "”", "‘", "’" }) do
+      if s:sub(1, #p) == p then s = s:sub(#p + 1); changed = true end
+    end
+    -- Trailing single-byte ASCII punctuation
+    ns = s:gsub("[%)%]%}>\"'`.,;:%?!]+$", "")
+    if ns ~= s then s = ns; changed = true end
+    -- Trailing multi-byte UTF-8 punctuation: ، ؛ ؟ » “ ” ‘ ’
+    for _, p in ipairs({ "،", "؛", "؟", "»", "“", "”", "‘", "’" }) do
+      if #s >= #p and s:sub(-#p) == p then s = s:sub(1, -#p - 1); changed = true end
+    end
+  end
+  return s
+end
+
 -- Check if a token should be wrapped in `\lr{...}` under Persian RTL mode.
 local function is_ltr_token(text)
   if not text or #text == 0 then return false end
   if text:match("^%[!%w+") or text:match("^%[!") then return false end
   if text:match("^%^[%w-]+$") then return false end
-  -- Contains Latin letters and no Persian characters
-  if text:match("[a-zA-Z]") and not has_persian(text) then
+  local core = strip_outer_punct(text)
+  if #core == 0 then return false end
+  -- Contains Latin letters and no Persian characters (after stripping outer Persian punct like `(A5)،`!)
+  if core:match("[a-zA-Z]") and not has_persian(core) then
     return true
   end
   -- Dotted numeric references (Persian or ASCII digits): e.g. ۱.۱۹, ۲.۳۸–۲.۳۹, 3.3.63, 1.1-1.38
-  -- Strip surrounding light punctuation for matching while keeping it outside/clean
-  local core = text:gsub("^[%(%[«\"'“”‘’]+", ""):gsub("[%)%]»\"'“”‘’.,،؛:?!؟]+$", "")
-  if #core > 0 then
-    -- ASCII dotted numbers like 1.19, 1.1-1.38, 3.3.63
-    if core:match("^%d+%.%d+[%.%d%-–—]*$") then
-      return true
-    end
-    -- Persian digits are UTF-8 0xDB 0xB0..0xB9 (`\219[\176-\185]`)
-    local norm = core:gsub("\219([\176-\185])", function(b)
-      return tostring(string.byte(b) - 176)
-    end)
-    if norm:match("^%d+%.%d+[%.%d%-–—]*$") then
-      return true
-    end
+  -- Normalize UTF-8 en-dash/em-dash to ASCII `-` cleanly (never put UTF-8 bytes in `[...]`!).
+  local norm = core:gsub("\226\128[\147\148]", "-")
+  if norm:match("^%d+%.%d+[%.%d%-]*$") then
+    return true
+  end
+  -- Persian digits are UTF-8 0xDB 0xB0..0xB9 (`\219[\176-\185]`)
+  norm = norm:gsub("\219([\176-\185])", function(b)
+    return tostring(string.byte(b) - 176)
+  end)
+  if norm:match("^%d+%.%d+[%.%d%-]*$") then
+    return true
   end
   return false
+end
+
+-- Find embedded dotted numeric references (e.g. `۱.۲۰(ب)`, `۱.۲.۳(۱)`, `۲.۲۷(ب)`, `۲.۴–۲.۱۴`)
+-- inside a mixed Persian token and emit `\lr{...}` around each dotted number while keeping Persian prose intact.
+local function split_embedded_dotted_numbers(s)
+  local parts = {}
+  local pos = 1
+  local n = #s
+  local function is_pdigit_at(idx)
+    return idx + 1 <= n and s:byte(idx) == 219 and s:byte(idx + 1) >= 176 and s:byte(idx + 1) <= 185
+  end
+  local function is_adigit_at(idx)
+    local b = s:byte(idx)
+    return b and b >= 48 and b <= 57
+  end
+  local function scan_digits(idx)
+    local j = idx
+    local count = 0
+    while j <= n do
+      if is_pdigit_at(j) then j = j + 2; count = count + 1
+      elseif is_adigit_at(j) then j = j + 1; count = count + 1
+      else break end
+    end
+    return j, count
+  end
+  local function scan_dotted(idx)
+    local j, c1 = scan_digits(idx)
+    if c1 == 0 or j > n or s:byte(j) ~= 46 then return nil end
+    local has_dot = false
+    while j <= n and s:byte(j) == 46 do
+      local k, c2 = scan_digits(j + 1)
+      if c2 == 0 then break end
+      has_dot = true
+      j = k
+    end
+    if not has_dot then return nil end
+    -- Optional range `-D+.D+` or en-dash `–D+.D+`
+    local dash_len = 0
+    if j <= n and s:byte(j) == 45 then dash_len = 1
+    elseif j + 2 <= n and s:byte(j) == 226 and s:byte(j + 1) == 128 and (s:byte(j + 2) == 147 or s:byte(j + 2) == 148) then dash_len = 3 end
+    if dash_len > 0 then
+      local k2 = scan_dotted(j + dash_len)
+      if k2 then
+        j = k2
+      else
+        local k3, c3 = scan_digits(j + dash_len)
+        if c3 > 0 then j = k3 end
+      end
+    end
+    return j
+  end
+
+  local chunk_start = 1
+  while pos <= n do
+    if is_pdigit_at(pos) or is_adigit_at(pos) then
+      local stop = scan_dotted(pos)
+      if stop then
+        if pos > chunk_start then
+          table.insert(parts, pandoc.Str(s:sub(chunk_start, pos - 1)))
+        end
+        table.insert(parts, pandoc.RawInline("latex", "\\lr{" .. escape_latex_inline(s:sub(pos, stop - 1)) .. "}"))
+        pos = stop
+        chunk_start = stop
+      else
+        pos = pos + (is_pdigit_at(pos) and 2 or 1)
+      end
+    else
+      pos = pos + 1
+    end
+  end
+  if chunk_start == 1 then
+    return nil
+  end
+  if chunk_start <= n then
+    table.insert(parts, pandoc.Str(s:sub(chunk_start)))
+  end
+  return parts
 end
 
 -- Wrap LTR tokens inside a flat Inline list (used for both body text and titles/links).
@@ -161,7 +261,6 @@ local function wrap_ltr_inlines(inlines)
     end
 
     if add_to_buf then
-      -- Stop buffering if we hit a trailing closing punct on previous token and next token starts with Persian
       table.insert(ltr_buf, el)
     else
       if #ltr_buf > 0 and el.t == "Str" and is_pure_punct_tail(el.text) then
@@ -169,7 +268,18 @@ local function wrap_ltr_inlines(inlines)
         table.insert(new_inlines, el)
       else
         flush_buffer()
-        table.insert(new_inlines, el)
+        if el.t == "Str" then
+          local split = split_embedded_dotted_numbers(el.text)
+          if split then
+            for _, sp in ipairs(split) do
+              table.insert(new_inlines, sp)
+            end
+          else
+            table.insert(new_inlines, el)
+          end
+        else
+          table.insert(new_inlines, el)
+        end
       end
     end
   end
@@ -293,46 +403,48 @@ local function handle_Math(el)
 end
 
 -- 2. Resolve internal UMKO links, external URLs, and relative site URLs safely
+local function format_colored_link(cmd, target, link_tex, is_url)
+  if IS_EN then
+    local color = is_url and "umkoUrl" or "umkoLink"
+    return pandoc.RawInline("latex", "\\textcolor{" .. color .. "}{\\" .. cmd .. "{" .. target .. "}{" .. link_tex .. "}}")
+  end
+  local style = is_url and "\\umkourlstyle" or "\\umkolinkstyle"
+  return pandoc.RawInline("latex", "\\" .. cmd .. "{" .. target .. "}{{" .. style .. " " .. link_tex .. "}}")
+end
+
 local function handle_Link(el)
   local inner_plain = pandoc.utils.stringify(el.content)
-  local has_rich = false
-  for _, node in ipairs(el.content) do
-    if node.t == "Math" or node.t == "Code" or node.t == "Strong" or node.t == "Emph" then
-      has_rich = true
-      break
-    end
-  end
+  local link_tex = (#el.content > 0) and render_inline_inlines_to_latex(el.content) or ""
 
   if el.target:match("^#umko%-") then
     local label = el.target:sub(2)
     if #inner_plain > 0 then
-      local link_tex = has_rich and render_inline_inlines_to_latex(el.content) or escape_latex_inline(inner_plain)
-      if not IS_EN and not has_rich and inner_plain:match("[a-zA-Z]") and not has_persian(inner_plain) then
-        link_tex = "\\lr{" .. link_tex .. "}"
+      if IS_EN then
+        return pandoc.RawInline("latex", "\\textcolor{umkoLink}{\\hyperref[" .. label .. "]{" .. link_tex .. "}}")
       end
-      return pandoc.RawInline("latex", "\\textcolor{umkoLink}{\\hyperref[" .. label .. "]{" .. link_tex .. "}}")
+      return pandoc.RawInline("latex", "\\hyperref[" .. label .. "]{{\\umkolinkstyle " .. link_tex .. "}}")
     else
       return pandoc.RawInline("latex", "\\autoref{" .. label .. "}")
     end
   elseif el.target:match("%.md$") or el.target:match("%.md#") then
     local label = clean_label_str(el.target)
     if #inner_plain > 0 and inner_plain ~= label then
-      local link_tex = has_rich and render_inline_inlines_to_latex(el.content) or escape_latex_inline(inner_plain)
-      return pandoc.RawInline("latex", "\\textcolor{umkoLink}{\\hyperref[" .. label .. "]{" .. link_tex .. "}}")
+      if IS_EN then
+        return pandoc.RawInline("latex", "\\textcolor{umkoLink}{\\hyperref[" .. label .. "]{" .. link_tex .. "}}")
+      end
+      return pandoc.RawInline("latex", "\\hyperref[" .. label .. "]{{\\umkolinkstyle " .. link_tex .. "}}")
     else
       return pandoc.RawInline("latex", "\\autoref{" .. label .. "}")
     end
   elseif el.target:match("^/[a-zA-Z0-9_-]") then
     -- Convert relative site paths like `/downloads/...` or `/notes/...` to absolute URLs
     local full_url = SITE_URL .. el.target
-    local link_tex = has_rich and render_inline_inlines_to_latex(el.content) or escape_latex_inline(inner_plain)
-    return pandoc.RawInline("latex", "\\textcolor{umkoUrl}{\\href{" .. full_url .. "}{" .. link_tex .. "}}")
+    return format_colored_link("href", full_url, link_tex, true)
   elseif el.target:match("^https?://") then
-    local link_tex = has_rich and render_inline_inlines_to_latex(el.content) or escape_latex_inline(inner_plain)
     if not IS_EN and inner_plain == el.target then
       link_tex = "\\lr{\\nolinkurl{" .. el.target .. "}}"
     end
-    return pandoc.RawInline("latex", "\\textcolor{umkoUrl}{\\href{" .. el.target .. "}{" .. link_tex .. "}}")
+    return format_colored_link("href", el.target, link_tex, true)
   end
   return el
 end
@@ -446,6 +558,28 @@ local function table_to_tabular_latex(tbl)
   table.insert(lines, "\\end{adjustbox}")
   table.insert(lines, "\\end{center}}")
   return pandoc.RawBlock("latex", table.concat(lines, "\n"))
+end
+
+local function should_use_tabular(tbl)
+  local body_rows = 0
+  local max_cell = 0
+  for _, body in ipairs(tbl.bodies or {}) do
+    for _, row in ipairs(body.body or {}) do
+      body_rows = body_rows + 1
+      for _, c in ipairs(row.cells or {}) do
+        local s = pandoc.utils.stringify(c.contents or {})
+        if #s > max_cell then max_cell = #s end
+      end
+    end
+  end
+  return body_rows <= 8 and max_cell <= 70
+end
+
+local function handle_Table(el)
+  if IN_BOX_DEPTH > 0 or should_use_tabular(el) then
+    return table_to_tabular_latex(el)
+  end
+  return el
 end
 
 local function sanitize_blocks_for_box(blocks)
@@ -584,7 +718,7 @@ local function handle_Div(el)
         out,
         pandoc.RawBlock(
           "latex",
-          "\\par\\medskip\\noindent\\textcolor{umkoAccent}{$" .. marker .. "$}~\\textcolor{umkoPrimary}{\\textbf{" .. title_tex .. "}}\\par\\nobreak\\smallskip"
+          "\\par\\medskip\\Needspace{4\\baselineskip}\\noindent\\textcolor{umkoAccent}{$" .. marker .. "$}~\\textcolor{umkoPrimary}{\\textbf{" .. title_tex .. "}}\\par\\nobreak\\smallskip"
         )
       )
     end
@@ -606,9 +740,10 @@ local function handle_Div(el)
       "\\begin{visuallabbox}{" .. title_tex .. "}{" .. url .. "}",
     }
     if #poster > 0 then
+      local maxh = el.attributes["maxh"] or "0.40\\textheight"
       table.insert(
         parts,
-        "\\begin{center}\\includegraphics[width=0.94\\linewidth,height=0.38\\textheight,keepaspectratio]{" .. poster .. "}\\end{center}"
+        "\\begin{center}\\includegraphics[width=0.95\\linewidth,height=" .. maxh .. ",keepaspectratio]{" .. poster .. "}\\end{center}"
       )
     end
     if #cap_tex > 0 then
@@ -738,6 +873,7 @@ return {
     CodeBlock = handle_CodeBlock,
     Code = handle_Code,
     Image = handle_Image,
+    Table = handle_Table,
     Inlines = handle_Inlines,
     Div = handle_Div,
     BlockQuote = handle_BlockQuote,

@@ -834,7 +834,7 @@ def test_umko_v2_web_first_scaffold_lint_prf001_and_live_pdf_export(tmp_path: Pa
 
     lag_tex = (out_full / "sections" / "lagrange-theorem.tex").read_text(encoding="utf-8")
     assert r"\begin{theorembox}" in lag_tex
-    assert r"\hyperref[umko-group]{تعریف گروه}" in lag_tex
+    assert r"\hyperref[umko-group]{{\umkolinkstyle تعریف گروه}}" in lag_tex
 
     proof_tex = (out_full / "sections" / "proof-lagrange.tex").read_text(encoding="utf-8")
     assert r"\begin{proofbox}" in proof_tex
@@ -921,7 +921,16 @@ $$\\gamma = \\{p \\in \\mathbb{Q} : p \\in \\alpha \\text{ for some } \\alpha \\
         _note(
             _base_fm("MK-E10004", "rudin-note", "«قضیهٔ گنگ بودن»"),
             ":::theorem[گنگ بودن در R^k]{#statement}\n"
-            "عدد $\\sqrt{2}$ گنگ است (برگمن `bqa-43`).\n:::\n",
+            "عدد $\\sqrt{2}$ گنگ است (برگمن `bqa-43`).\n"
+            "اصل (A5)، ببینید [[rudin-overview|قضیهٔ ۲.۲۷(ب)]] و فشرده ⟹ کراندار و A ∩ B.\n:::\n\n"
+            "```quiz\n"
+            "prompt: آزمون\n"
+            "options:\n"
+            "  - text: گزینه درست\n"
+            "    correct: true\n"
+            "    feedback: 'مجموعه K = Q ∩ [sqrt(2), sqrt(3)] و "
+            "b^n - a^n < (b - a) n b^{n-1}.'\n"
+            "```\n",
         ),
         encoding="utf-8",
     )
@@ -935,7 +944,17 @@ $$\\gamma = \\{p \\in \\mathbb{Q} : p \\in \\alpha \\text{ for some } \\alpha \\
     assert "این خط هرگز نباید در خروجی چاپی باشد" not in edge_tex
     assert "::::step" not in edge_tex
     assert "bqa-26" not in edge_tex
-    assert "bqa-43" not in (out_fa / "sections" / "rudin-note.tex").read_text(encoding="utf-8")
+    rudin_note_tex = (out_fa / "sections" / "rudin-note.tex").read_text(encoding="utf-8")
+    assert "bqa-43" not in rudin_note_tex
+    assert r"\umkolinkstyle" in rudin_note_tex
+    assert r"\textcolor{umkoLink}" not in rudin_note_tex
+    assert r"\lr{۲.۲۷}" in rudin_note_tex
+    assert r"\lr{(A5)}" in rudin_note_tex
+    assert r"\implies" in rudin_note_tex
+    assert r"\cap" in rudin_note_tex
+    assert r"\mathbb{Q}" in rudin_note_tex
+    assert r"\sqrt{2}" in rudin_note_tex
+    assert r"b^n - a^n < (b - a) n b^{n-1}" in rudin_note_tex
     assert r"\lr{۱.۱۹}" in edge_tex
     assert r"\text{\lr{ for some }}" in edge_tex
     assert r"\umkoperscode{۲.۳۸ تا ۲.۴۴}" in edge_tex
@@ -987,7 +1006,7 @@ chapters:
             {**_base_fm("MK-E20001", "en-note", "Logic"), "title_en": "Basic Connectives"},
             ":::definition{#definition}\nLet $P, Q$ be propositions.\n:::\n\n"
             "::::step[1. d_1(x, y) = (x - y)^2 Is Not a Metric]\n"
-            "Test triangle inequality.\n"
+            "Test triangle inequality.:sidenote[Use the `mode` slider for $\\sqrt{2}$.]\n"
             "::::\n\n"
             "```python\nx = 1\n```\n",
         ),
@@ -1002,5 +1021,7 @@ chapters:
     en_tex = (out_en / "sections" / "en-note.tex").read_text(encoding="utf-8")
     assert r"\begin{definitionbox}{Definition}" in en_tex
     assert r"d_1(x, y) = (x - y)^2" in en_tex
+    assert ":sidenote[" not in en_tex
+    assert r"\footnote{" in en_tex
     assert r"\lr{" not in en_tex
     assert r"\begin{latin}" not in en_tex
