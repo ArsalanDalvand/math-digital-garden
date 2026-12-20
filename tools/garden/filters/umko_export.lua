@@ -100,17 +100,22 @@ local function is_ltr_token(text)
   if core:match("[a-zA-Z]") and not has_persian(core) then
     return true
   end
-  -- Dotted numeric references (Persian or ASCII digits): e.g. ۱.۱۹, ۲.۳۸–۲.۳۹, 3.3.63, 1.1-1.38
+  -- Dotted numeric references (Persian or ASCII digits), optionally prefixed with §/§§:
+  -- e.g. ۱.۱۹, §۳.۳, §§۲.۱–۲.۳, ۲.۳۸–۲.۳۹, 3.3.63, 1.1-1.38
   -- Normalize UTF-8 en-dash/em-dash to ASCII `-` cleanly (never put UTF-8 bytes in `[...]`!).
   local norm = core:gsub("\226\128[\147\148]", "-")
-  if norm:match("^%d+%.%d+[%.%d%-]*$") then
+  local sec_stripped = norm
+  while sec_stripped:sub(1, 2) == "\194\167" do
+    sec_stripped = sec_stripped:sub(3)
+  end
+  if sec_stripped:match("^%d+%.%d+[%.%d%-]*$") then
     return true
   end
   -- Persian digits are UTF-8 0xDB 0xB0..0xB9 (`\219[\176-\185]`)
-  norm = norm:gsub("\219([\176-\185])", function(b)
+  sec_stripped = sec_stripped:gsub("\219([\176-\185])", function(b)
     return tostring(string.byte(b) - 176)
   end)
-  if norm:match("^%d+%.%d+[%.%d%-]*$") then
+  if sec_stripped:match("^%d+%.%d+[%.%d%-]*$") then
     return true
   end
   return false
@@ -171,10 +176,14 @@ local function split_embedded_dotted_numbers(s)
     if is_pdigit_at(pos) or is_adigit_at(pos) then
       local stop = scan_dotted(pos)
       if stop then
-        if pos > chunk_start then
-          table.insert(parts, pandoc.Str(s:sub(chunk_start, pos - 1)))
+        local start_pos = pos
+        while start_pos - 2 >= chunk_start and s:byte(start_pos - 2) == 194 and s:byte(start_pos - 1) == 167 do
+          start_pos = start_pos - 2
         end
-        local seg = s:sub(pos, stop - 1):gsub("\226\128\147", "--"):gsub("\226\128\148", "---")
+        if start_pos > chunk_start then
+          table.insert(parts, pandoc.Str(s:sub(chunk_start, start_pos - 1)))
+        end
+        local seg = s:sub(start_pos, stop - 1):gsub("\226\128\147", "--"):gsub("\226\128\148", "---")
         table.insert(parts, pandoc.RawInline("latex", "\\lr{" .. escape_latex_inline(seg) .. "}"))
         pos = stop
         chunk_start = stop
@@ -940,14 +949,14 @@ local function handle_Div(el)
       "\\begin{visuallabbox}{" .. title_tex .. "}{" .. url .. "}",
     }
     if #poster > 0 then
-      local maxh = el.attributes["maxh"] or "0.42\\textheight"
+      local maxh = el.attributes["maxh"] or "0.45\\textheight"
       table.insert(
         parts,
-        "\\begin{center}\\includegraphics[width=0.95\\linewidth,height=" .. maxh .. ",keepaspectratio]{" .. poster .. "}\\end{center}"
+        "{\\centering\\setlength{\\fboxsep}{2pt}\\setlength{\\fboxrule}{0.35pt}\\fcolorbox{umkoSlate!24}{white}{\\includegraphics[width=0.96\\linewidth,height=" .. maxh .. ",keepaspectratio]{" .. poster .. "}}\\par}\\vspace{5pt}"
       )
     end
     if #cap_tex > 0 then
-      table.insert(parts, "{\\small " .. cap_tex .. "}\\par")
+      table.insert(parts, "{\\small\\color{black!85} " .. cap_tex .. "}\\par\\vspace{3pt}")
     end
     local color_list = {}
     local raw_colors = el.attributes["colors"] or ""

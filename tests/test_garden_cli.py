@@ -1053,3 +1053,60 @@ chapters:
     assert r"\textcolor[HTML]{2563EB}{$\blacksquare$}" in en_tex
     assert r"\textcolor[HTML]{0D9488}{$\blacksquare$}" in en_tex
     assert r"\begin{visuallabbox}" in en_tex
+
+
+def test_export_tex_bidi_section_refs_wikilink_math_pane_titles_and_leaks() -> None:
+    """Prevent regressions from the full-book pdftotext audit."""
+    import subprocess
+
+    from tools.garden.export_tex import _preprocess_umko_markdown_for_latex, _strip_pipeline_tags
+
+    cleaned = _strip_pipeline_tags(
+        "ماهیت برهان: غیرسازنده (`is_constructive: false`)؛ فرض `#H1` و `#H2`."
+    )
+    assert "is_constructive" not in cleaned
+    assert "#H1" not in cleaned
+    assert "$H_1$" in cleaned and "$H_2$" in cleaned
+
+    md = (
+        "---\ntitle_fa: آزمون\nslug: demo\n---\n\n"
+        "قضیه [[theorem-r|همبندی زیرمجموعه‌های $\\mathbb{R}$]] و\n\n"
+        "::::split\n:::pane[پیش از استراتژی]\n* خط ۱\n:::\n"
+        ":::pane[پس از استراتژی]\n* خط ۲\n:::\n::::\n\n"
+        "چرا همهٔ K_alphaها فشرده‌اند؟\n"
+    )
+    _, body = _preprocess_umko_markdown_for_latex(
+        md,
+        "demo",
+        {"theorem-r": "theorem-r"},
+        {"theorem-r": "قضیهٔ R"},
+        lang="fa",
+    )
+    assert "[همبندی زیرمجموعه‌های $\\mathbb{R}$](#umko-theorem-r)" in body
+    assert "[[" not in body
+    assert "**پیش از استراتژی:**" in body
+    assert "**پس از استراتژی:**" in body
+
+    if shutil.which("pandoc"):
+        repo_root = Path(__file__).resolve().parents[1]
+        lua_filter = repo_root / "tools" / "garden" / "filters" / "umko_export.lua"
+        res = subprocess.run(
+            [
+                "pandoc",
+                "-f",
+                "markdown+tex_math_dollars",
+                "-t",
+                "latex",
+                "--lua-filter",
+                str(lua_filter),
+                "-M",
+                "lang=fa",
+            ],
+            input="(ولمن، §۳.۳، ص ۱۱۳؛ §§۲.۱–۲.۳؛ بخش §۱.۲۰(ب))",
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        assert r"\lr{§۳.۳}" in res.stdout
+        assert r"\lr{§§۲.۱--۲.۳}" in res.stdout
+        assert r"\lr{§۱.۲۰}(ب)" in res.stdout

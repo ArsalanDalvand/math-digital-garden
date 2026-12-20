@@ -45,6 +45,7 @@ export interface LabMissionSpec {
 
 export interface PoeGateController {
   element: HTMLElement | null;
+  dismissAsReview: () => void;
   dispose: () => void;
 }
 
@@ -56,7 +57,7 @@ export function mountPoeSoftLock(opts: {
   onUnlock?: () => void;
   onTelemetry?: (kind: 'poe_answer', correct: boolean) => void;
 }): PoeGateController {
-  if (!opts.poe) return { element: null, dispose: () => {} };
+  if (!opts.poe) return { element: null, dismissAsReview: () => {}, dispose: () => {} };
   const poe = opts.poe;
   const isEn = opts.lang === 'en';
   const existing = getLabState(opts.labId)?.poe;
@@ -79,9 +80,22 @@ export function mountPoeSoftLock(opts: {
   feedbackEl.className = 'geogebra-poe-feedback';
   feedbackEl.hidden = true;
 
-  const showReveal = (correct?: boolean, skipped?: boolean) => {
+  const toggleBtn = document.createElement('button');
+  toggleBtn.type = 'button';
+  toggleBtn.className = 'geogebra-tool-btn geogebra-poe-toggle';
+  toggleBtn.hidden = true;
+  toggleBtn.setAttribute('aria-expanded', 'false');
+  toggleBtn.textContent = isEn ? 'Prompt' : 'پرسش';
+  toggleBtn.addEventListener('click', () => {
+    const expanded = box.classList.toggle('is-expanded');
+    toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    toggleBtn.textContent = expanded ? (isEn ? 'Hide' : 'بستن') : isEn ? 'Prompt' : 'پرسش';
+  });
+
+  const showReveal = (correct?: boolean, skipped?: boolean, emitUnlock = true) => {
     box.classList.add('is-unlocked');
     feedbackEl.hidden = false;
+    toggleBtn.hidden = false;
     feedbackEl.classList.remove('is-correct', 'is-retry');
     if (skipped) {
       feedbackEl.textContent = isEn
@@ -99,7 +113,7 @@ export function mountPoeSoftLock(opts: {
       const note = poe.revealNoteHtml || poe.revealNote || '';
       feedbackEl.innerHTML = note || (isEn ? 'Prediction recorded.' : 'پیش‌بینی شما ثبت شد.');
     }
-    opts.onUnlock?.();
+    if (emitUnlock) opts.onUnlock?.();
   };
 
   const form = document.createElement('form');
@@ -182,13 +196,18 @@ export function mountPoeSoftLock(opts: {
     showReveal(isCorrect, false);
   });
 
-  box.append(badge, promptEl, form, feedbackEl);
+  box.append(badge, promptEl, form, feedbackEl, toggleBtn);
   if (existing && (existing.answeredAt > 0)) {
     showReveal(existing.isCorrect, existing.skipped);
   }
 
   return {
     element: box,
+    dismissAsReview: () => {
+      if (!box.classList.contains('is-unlocked')) {
+        showReveal(undefined, true, false);
+      }
+    },
     dispose: () => {},
   };
 }

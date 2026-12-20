@@ -317,6 +317,7 @@ export function createControlDeck(opts: {
           },
         });
       } else if (spec.type === 'toggle') {
+        valBadge.hidden = true;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'geogebra-toggle-btn';

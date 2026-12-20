@@ -579,8 +579,8 @@ pre {
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 0.5rem;
-    padding: 0.5rem 0.85rem;
+    gap: 0.4rem 0.6rem;
+    padding: 0.45rem 0.75rem;
     border-bottom: 1px solid var(--border);
     background: var(--surface-subtle);
     font-size: 0.82rem;
@@ -605,14 +605,15 @@ pre {
   .excalidraw-tool-btn,
   .geogebra-tool-btn {
     min-height: 28px;
-    padding: 2px 9px;
+    padding: 2px 8px;
     border-radius: 6px;
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--foreground);
     font-family: var(--font-reading);
-    font-size: 0.76rem;
+    font-size: 0.74rem;
     font-weight: 500;
+    white-space: nowrap;
     cursor: pointer;
     transition: background-color 120ms ease, border-color 120ms ease;
   }
@@ -1992,12 +1993,16 @@ details.umko-box[open] > summary.umko-box-title::after {
   margin-block: 1.5rem;
 }
 
+.umko-split:has([data-geogebra], [data-mathplot]) {
+  grid-template-columns: minmax(260px, 35fr) minmax(560px, 65fr);
+}
+
 .umko-split[data-sticky='left'] > .umko-pane:first-child,
 .umko-split[data-sticky='start'] > .umko-pane:first-child,
 .umko-split[data-sticky='right'] > .umko-pane:last-child,
 .umko-split[data-sticky='end'] > .umko-pane:last-child {
   position: sticky;
-  top: 5rem;
+  top: calc(var(--header-height, 56px) + 3.75rem);
 }
 
 .umko-pane {
@@ -2018,8 +2023,18 @@ details.umko-box[open] > summary.umko-box-title::after {
   margin-block-end: 0;
 }
 
+@container workspace-main (max-width: 960px) {
+  .umko-split:has([data-geogebra], [data-mathplot]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .umko-split:has([data-geogebra], [data-mathplot])[data-sticky] > .umko-pane {
+    position: static;
+  }
+}
+
 @media (max-width: 56rem) {
-  .umko-split {
+  .umko-split,
+  .umko-split:has([data-geogebra], [data-mathplot]) {
     grid-template-columns: minmax(0, 1fr);
   }
   .umko-split[data-sticky] > .umko-pane {
@@ -2771,6 +2786,7 @@ article.note ol.is-flashcard-mode > li.is-revealed {
 [data-lab-card] img {
   aspect-ratio: 5 / 3;
   object-fit: contain;
+  background: #ffffff;
   transition: filter 160ms ease;
 }
 
@@ -2830,7 +2846,7 @@ article.note ol.is-flashcard-mode > li.is-revealed {
 
 .geogebra-readouts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 0.45rem;
 }
 
@@ -2870,9 +2886,10 @@ article.note ol.is-flashcard-mode > li.is-revealed {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.35rem;
-  font-size: 0.86rem;
+  gap: 0.25rem 0.4rem;
+  font-size: 0.84rem;
   font-weight: 600;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
   color: var(--foreground);
 }
@@ -2881,6 +2898,7 @@ article.note ol.is-flashcard-mode > li.is-revealed {
   font-size: 0.82rem;
   font-weight: 600;
   color: var(--foreground);
+  text-wrap: balance;
 }
 
 .geogebra-readout-unit {
@@ -2891,7 +2909,7 @@ article.note ol.is-flashcard-mode > li.is-revealed {
 
 .geogebra-controls-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
   gap: 0.65rem 1rem;
 }
 
@@ -2899,6 +2917,30 @@ article.note ol.is-flashcard-mode > li.is-revealed {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.geogebra-control.is-toggle {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.geogebra-control.is-toggle .geogebra-control-head {
+  min-width: 0;
+}
+
+.geogebra-control.is-toggle .geogebra-toggle-btn {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 0.2rem 0.75rem;
 }
 
 .geogebra-control[hidden] {
@@ -2932,10 +2974,13 @@ article.note ol.is-flashcard-mode > li.is-revealed {
   display: flex;
   align-items: center;
   gap: 0.45rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .geogebra-step-btn,
 .geogebra-play-btn {
+  flex: 0 0 auto;
   min-width: 36px;
   min-height: 36px;
   border: 1px solid var(--border);
@@ -2987,6 +3032,8 @@ article.note ol.is-flashcard-mode > li.is-revealed {
 
 .geogebra-range-input {
   flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
   min-height: 36px;
   accent-color: var(--primary);
   cursor: pointer;
@@ -2994,6 +3041,8 @@ article.note ol.is-flashcard-mode > li.is-revealed {
 
 .geogebra-number-input {
   flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
   min-height: 36px;
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--border);
@@ -3083,11 +3132,58 @@ article.note ol.is-flashcard-mode > li.is-revealed {
 
 /* POE Soft-Lock Overlay */
 .geogebra-poe-gate {
-  margin: 0.65rem 0.85rem;
-  padding: 0.75rem 0.9rem;
+  margin: 0.5rem 0.75rem;
+  padding: 0.6rem 0.8rem;
   border-radius: var(--radius-control);
   border: 1px solid color-mix(in oklch, var(--primary) 42%, var(--border));
   background: color-mix(in oklch, var(--primary) 6%, var(--surface));
+}
+
+.geogebra-poe-gate.is-unlocked:not(.is-expanded) {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  margin: 0.4rem 0.75rem;
+  padding: 0.35rem 0.7rem;
+  border-color: var(--border);
+  background: var(--surface-subtle);
+}
+
+.geogebra-poe-gate.is-unlocked:not(.is-expanded) .geogebra-poe-badge,
+.geogebra-poe-gate.is-unlocked:not(.is-expanded) .geogebra-poe-prompt {
+  display: none;
+}
+
+.geogebra-poe-gate.is-unlocked:not(.is-expanded) .geogebra-poe-feedback {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-top: 0;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.8rem;
+  border: none;
+  background: transparent;
+}
+
+.geogebra-poe-gate.is-unlocked:not(.is-expanded) .geogebra-poe-feedback.is-correct {
+  color: oklch(0.5 0.16 148);
+  background: transparent;
+}
+
+:root[data-theme='dark'] .geogebra-poe-gate.is-unlocked:not(.is-expanded) .geogebra-poe-feedback.is-correct {
+  color: oklch(0.78 0.14 150);
+}
+
+.geogebra-poe-toggle {
+  flex: 0 0 auto;
+  font-size: 0.74rem;
+  min-height: 26px;
+  padding: 1px 8px;
+}
+
+.geogebra-poe-toggle[hidden] {
+  display: none;
 }
 
 .geogebra-poe-badge {

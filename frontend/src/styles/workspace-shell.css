@@ -398,6 +398,8 @@
   .workspace-main {
     min-width: 0;
     overflow-x: clip;
+    container-type: inline-size;
+    container-name: workspace-main;
   }
 
   .reading-progress {
@@ -1115,6 +1117,12 @@
   .workspace-document:has([data-editor-layout='split']),
   .workspace-document:has(.review-page-shell) {
     max-width: min(1280px, 100%);
+  }
+
+  .workspace-document:has([data-geogebra]),
+  .workspace-document:has([data-mathplot]),
+  .workspace-document:has([data-labs-catalog]) {
+    max-width: min(1180px, 100%);
   }
 
   .workspace-document:has(.workspace-page-container) {

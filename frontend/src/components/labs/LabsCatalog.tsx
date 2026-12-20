@@ -64,63 +64,17 @@ export default function LabsCatalog({ initialLabs }: { initialLabs: LabCatalogIt
     });
   }, [enriched, langFilter, onlyRemaining, query]);
 
-  return (
-    <section className="my-4 flex flex-col gap-4" dir="rtl" lang="fa" data-labs-catalog>
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <Compass size={20} className="text-primary" aria-hidden="true" />
-            <h2 className="m-0 text-lg font-bold">گالری آزمایشگاه‌های بصری و تعاملی</h2>
-          </div>
-          <p className="mt-1 mb-0 text-sm text-muted-foreground">
-            مجموعهٔ آزمایشگاه‌های GeoGebra و MathPlot با پیش‌بینی تعاملی (POE) و مأموریت‌های اکتشافی.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {(['fa', 'en', 'all'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => setLangFilter(mode)}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                langFilter === mode
-                  ? 'border-primary bg-primary/15 text-primary'
-                  : 'border-border bg-background text-foreground'
-              }`}
-            >
-              {mode === 'fa' ? 'فارسی' : mode === 'en' ? 'English' : 'همه'}
-            </button>
-          ))}
-        </div>
-      </div>
+  const { featured, secondary } = useMemo(() => {
+    const f: typeof filtered = [];
+    const s: typeof filtered = [];
+    for (const item of filtered) {
+      if (item.poster || item.missionCount > 0 || item.hasPoe) f.push(item);
+      else s.push(item);
+    }
+    return { featured: f, secondary: s };
+  }, [filtered]);
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search
-            size={15}
-            className="pointer-events-none absolute top-1/2 start-3 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="جست‌وجوی آزمایشگاه یا مفهوم (مثلاً سوپریمم، هاینه–بورل، آپولونیوس)…"
-            className="w-full rounded-lg border border-border bg-surface py-2 ps-9 pe-3 text-sm text-foreground"
-          />
-        </div>
-        <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground cursor-pointer">
-          <input
-            type="checkbox"
-            checked={onlyRemaining}
-            onChange={(e) => setOnlyRemaining(e.target.checked)}
-          />
-          <span>فقط آزمایشگاه‌های ناتمام</span>
-        </label>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {filtered.map((item) => (
+  const renderCard = (item: (typeof filtered)[number], idx: number, eager = false) => (
           <article
             key={`${item.lang}:${item.slug}`}
             className="flex flex-col overflow-hidden rounded-xl border border-border bg-surface transition hover:border-primary/50"
@@ -132,9 +86,9 @@ export default function LabsCatalog({ initialLabs }: { initialLabs: LabCatalogIt
               <img
                 src={item.poster}
                 alt={item.title}
-                loading="lazy"
+                loading={eager && idx < 10 ? 'eager' : 'lazy'}
                 decoding="async"
-                className="h-44 w-full border-b border-border bg-muted/30 object-contain"
+                className="h-44 w-full border-b border-border bg-white object-contain"
               />
             ) : (
               <div className="flex h-36 items-center justify-center border-b border-border bg-muted/20 text-xs text-muted-foreground">
@@ -210,8 +164,84 @@ export default function LabsCatalog({ initialLabs }: { initialLabs: LabCatalogIt
               </div>
             </div>
           </article>
-        ))}
+  );
+
+  return (
+    <section className="my-4 flex flex-col gap-4" dir="rtl" lang="fa" data-labs-catalog>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <Compass size={20} className="text-primary" aria-hidden="true" />
+            <h2 className="m-0 text-lg font-bold">گالری آزمایشگاه‌های بصری و تعاملی</h2>
+          </div>
+          <p className="mt-1 mb-0 text-sm text-muted-foreground">
+            مجموعهٔ آزمایشگاه‌های GeoGebra و MathPlot با پیش‌بینی تعاملی (POE) و مأموریت‌های اکتشافی.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {(['fa', 'en', 'all'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setLangFilter(mode)}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                langFilter === mode
+                  ? 'border-primary bg-primary/15 text-primary'
+                  : 'border-border bg-background text-foreground'
+              }`}
+            >
+              {mode === 'fa' ? 'فارسی' : mode === 'en' ? 'English' : 'همه'}
+            </button>
+          ))}
+        </div>
       </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search
+            size={15}
+            className="pointer-events-none absolute top-1/2 start-3 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="جست‌وجوی آزمایشگاه یا مفهوم (مثلاً سوپریمم، هاینه–بورل، آپولونیوس)…"
+            className="w-full rounded-lg border border-border bg-surface py-2 ps-9 pe-3 text-sm text-foreground"
+          />
+        </div>
+        <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground cursor-pointer">
+          <input
+            type="checkbox"
+            checked={onlyRemaining}
+            onChange={(e) => setOnlyRemaining(e.target.checked)}
+          />
+          <span>فقط آزمایشگاه‌های ناتمام</span>
+        </label>
+      </div>
+
+      {featured.length > 0 && (
+        <div className="flex flex-col gap-3">
+          <h3 className="m-0 text-sm font-bold text-foreground">
+            آزمایشگاه‌های تعاملی ویژه ({featured.length})
+          </h3>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {featured.map((item, idx) => renderCard(item, idx, true))}
+          </div>
+        </div>
+      )}
+
+      {secondary.length > 0 && (
+        <div className="flex flex-col gap-3 pt-2">
+          <h3 className="m-0 text-sm font-bold text-muted-foreground">
+            سایر نمودارهای درون‌متنی ({secondary.length})
+          </h3>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {secondary.map((item, idx) => renderCard(item, idx, false))}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

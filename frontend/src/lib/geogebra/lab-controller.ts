@@ -104,9 +104,14 @@ function sendLabTelemetry(payload: {
   } catch {}
 }
 
-function computeFrameHeight(configHeight: number): number {
+function computeFrameHeight(configHeight: number, configWidth = 800, containerWidth = 0): number {
+  const baseW = configWidth > 0 ? configWidth : 800;
+  const aspect = Math.min(0.85, Math.max(0.45, configHeight / baseW));
+  if (containerWidth > 180) {
+    return Math.min(configHeight, Math.max(300, Math.round(containerWidth * aspect)));
+  }
   if (typeof window !== 'undefined' && window.innerWidth < 540) {
-    return Math.min(configHeight, Math.max(280, Math.round(window.innerWidth * 0.88)));
+    return Math.min(configHeight, Math.max(280, Math.round(window.innerWidth * 0.82)));
   }
   return configHeight;
 }
@@ -255,7 +260,26 @@ function setupFigure(figure: HTMLElement, idxFallback: number): void {
     config.themeMode && config.themeMode !== 'auto' ? config.themeMode : null;
   let lockedTouch = typeof window !== 'undefined' && window.innerWidth < 640;
   let isCustomHeight = false;
-  let customHeightPx = computeFrameHeight(Number(config.height) || (isMathPlot ? 360 : 440));
+  const cfgWidth = Number(config.width) || 800;
+  const cfgHeight = Number(config.height) || (isMathPlot ? 360 : 440);
+  let customHeightPx = computeFrameHeight(cfgHeight, cfgWidth, figure.clientWidth || host.clientWidth || 0);
+  let lastObservedWidth = 0;
+  const resizeObs =
+    typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver((entries) => {
+          if (isCustomHeight) return;
+          const w = Math.round(entries[0]?.contentRect?.width ?? 0);
+          if (w <= 180 || Math.abs(w - lastObservedWidth) < 24) return;
+          lastObservedWidth = w;
+          const nextH = computeFrameHeight(cfgHeight, cfgWidth, w);
+          customHeightPx = nextH;
+          const frame = host.querySelector('iframe');
+          if (frame) frame.style.height = `${nextH}px`;
+          const skeleton = host.querySelector<HTMLElement>('.geogebra-skeleton');
+          if (skeleton) skeleton.style.height = `${nextH}px`;
+        })
+      : null;
+  resizeObs?.observe(host);
   const pendingParamCalls: Array<{ params: Record<string, number | boolean | string>; tween: boolean }> = [];
 
   const getEffectiveTheme = (appTheme?: ThemeMode): CanvasThemeMode => {
@@ -831,6 +855,9 @@ function setupFigure(figure: HTMLElement, idxFallback: number): void {
   };
 
   const triggerLoad = async (andRun?: () => void) => {
+    if (poeCtrl.element && !poeCtrl.element.classList.contains('is-unlocked')) {
+      poeCtrl.dismissAsReview();
+    }
     if (andRun && figure.dataset.geogebraLoaded === 'ready' && handle?.isReady()) {
       andRun();
       return;
@@ -882,9 +909,11 @@ function setupFigure(figure: HTMLElement, idxFallback: number): void {
     const posterImg = figure.querySelector<HTMLImageElement>('img.geogebra-poster');
     if (posterImg) posterImg.hidden = true;
 
+    const containerW = host.clientWidth || figure.clientWidth || 0;
+    if (containerW > 180) lastObservedWidth = Math.round(containerW);
     const frameHeight = isCustomHeight
       ? customHeightPx
-      : computeFrameHeight(Number(config.height) || 440);
+      : computeFrameHeight(cfgHeight, cfgWidth, containerW);
     customHeightPx = frameHeight;
 
     const skeleton = document.createElement('div');
@@ -1100,6 +1129,7 @@ function setupFigure(figure: HTMLElement, idxFallback: number): void {
     },
     dispose: () => {
       controller?.abort();
+      resizeObs?.disconnect();
       unsubTheme();
       deckCtrl?.dispose();
       missionsCtrl.dispose();

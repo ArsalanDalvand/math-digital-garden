@@ -90,6 +90,15 @@ for (const note of index.notes) {
     hasPoe,
   });
 }
+
+initialLabs.sort((a, b) => {
+  const aRich = a.poster || a.missionCount > 0 || a.hasPoe ? 1 : 0;
+  const bRich = b.poster || b.missionCount > 0 || b.hasPoe ? 1 : 0;
+  if (aRich !== bRich) return bRich - aRich;
+  const chCmp = a.chapter.localeCompare(b.chapter, 'en');
+  if (chCmp !== 0) return chCmp;
+  return a.title.localeCompare(b.title, a.lang === 'en' ? 'en' : 'fa');
+});
 ---
 
 <Reader title="گالری آزمایشگاه‌های بصری و تعاملی" hidePageHeading={false}>

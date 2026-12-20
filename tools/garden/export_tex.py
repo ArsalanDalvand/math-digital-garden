@@ -625,7 +625,7 @@ def _normalize_title_math(title: str, lang: str) -> str:
             (r"\bE\^o\b", r"$E^\\circ$"),
             (r"\bP\s*=\s*W\^c\b", r"$P = W^c$"),
             (r"\bV_\{n\+1\}\b", r"$V_{n+1}$"),
-            (r"\bK_alpha\b", r"$K_\\alpha$"),
+            (r"\bK_alpha(?![A-Za-z])", r"$K_\\alpha$"),
             (r"\{V_alpha\}", r"$\\{V_\\alpha\\}$"),
             (r"\ba_j\s*=\s*lambda\s*b_j\b", r"$a_j = \\lambda b_j$"),
             (r"\blog_b\(y\)", r"$\\log_b(y)$"),
@@ -975,6 +975,8 @@ def _strip_pipeline_tags(body: str) -> str:
         s = re.sub(r",\s*`?bqa-\d+`?", "", s)
         s = re.sub(r"\s*`?bqa-\d+`?\s*([:—–\-)])", r"\1", s)
         s = re.sub(r"\s*`?bqa-\d+`?", "", s)
+        s = re.sub(r"\s*\(\s*`?is_constructive:\s*(?:true|false)`?\s*\)", "", s)
+        s = re.sub(r"`#H(\d+)`", r"$H_\1$", s)
         out.append(s)
     return "".join(out)
 
@@ -1051,7 +1053,7 @@ def _rewrite_v2_container_directives(body: str, note_slug: str, *, lang: str) ->
                 stack.append((colons, True, False))
                 continue
 
-            if dtype == "tab":
+            if dtype in ("tab", "pane"):
                 out.append(f"\n**{title}:**\n" if title else "")
                 stack.append((colons, False, False))
                 continue
@@ -1252,7 +1254,7 @@ def _preprocess_umko_markdown_for_latex(
                 elif ratio > 0.85:
                     maxh = "0.50\\textheight"
                 else:
-                    maxh = "0.42\\textheight"
+                    maxh = "0.45\\textheight"
 
         legend_lines: list[str] = []
         legend_colors: list[str] = []
@@ -1347,50 +1349,58 @@ def _preprocess_umko_markdown_for_latex(
     # 5c. Replace non-Vazirmatn Unicode math symbols & bare `{x_n}` outside code/math (0 tofu!)
     body = _replace_unicode_math_outside_latex(body)
 
-    # 6. Process legacy block anchors & wikilinks strictly outside code/math!
+    # 6. Process wikilinks outside code blocks/spans (allowing `$...$` inside link aliases!),
+    #    then process legacy block anchors strictly outside code/math!
+    code_only_split = re.compile(r"(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)")
+
+    def _wiki_repl(wm: re.Match[str]) -> str:
+        is_embed = wm.group(1) == "!"
+        inner = wm.group(2).strip()
+        has_alias = "|" in inner
+        raw_t, alias = inner.split("|", 1) if has_alias else (inner, "")
+        raw_t = raw_t.strip()
+        alias = alias.strip()
+        t_file, t_anch = raw_t.split("#", 1) if "#" in raw_t else (raw_t, "")
+        t_file = t_file.strip()
+        t_anch = t_anch.strip()
+        target_slug = lookup.get(t_file.lower(), note_slug if not t_file else "")
+        if is_embed and not target_slug:
+            attach_lbl = "Attachment" if lang == "en" else "رسانهٔ پیوست"
+            return f"*({attach_lbl}: {t_file})*"
+        label = f"umko-{target_slug}" if target_slug else ""
+        if label and t_anch:
+            clean_anch = t_anch[1:] if t_anch.startswith("^") else t_anch
+            label = f"{label}:{clean_anch}"
+        if has_alias and alias:
+            display = alias.lstrip("#^")
+        elif target_slug and target_slug in titles_map:
+            display = titles_map[target_slug]
+        else:
+            display = t_file
+        if label:
+            return f"[{display}](#{label})"
+        return display
+
+    wiki_parts = code_only_split.split(body)
+    for widx in range(0, len(wiki_parts), 2):
+        wiki_parts[widx] = re.sub(
+            r"(!?)\[\[([^\]\n]+)\]\](?:\{[^}\n]+\})?",
+            _wiki_repl,
+            wiki_parts[widx],
+        )
+    body = "".join(wiki_parts)
+
     parts = _PROTECTED_SPLIT_RE.split(body)
     processed_parts: list[str] = []
     for idx, part in enumerate(parts):
         if idx % 2 == 1:
             processed_parts.append(part)
             continue
-        s = part
-
         s = re.sub(
             r"(?m)^[ \t]*\^([a-zA-Z0-9-]+)[ \t]*$",
             lambda bm: f"\\phantomsection\\label{{umko-{note_slug}:{bm.group(1)}}}",
-            s,
+            part,
         )
-
-        def _wiki_repl(wm: re.Match[str]) -> str:
-            is_embed = wm.group(1) == "!"
-            inner = wm.group(2).strip()
-            has_alias = "|" in inner
-            raw_t, alias = inner.split("|", 1) if has_alias else (inner, "")
-            raw_t = raw_t.strip()
-            alias = alias.strip()
-            t_file, t_anch = raw_t.split("#", 1) if "#" in raw_t else (raw_t, "")
-            t_file = t_file.strip()
-            t_anch = t_anch.strip()
-            target_slug = lookup.get(t_file.lower(), note_slug if not t_file else "")
-            if is_embed and not target_slug:
-                attach_lbl = "Attachment" if lang == "en" else "رسانهٔ پیوست"
-                return f"*({attach_lbl}: {t_file})*"
-            label = f"umko-{target_slug}" if target_slug else ""
-            if label and t_anch:
-                clean_anch = t_anch[1:] if t_anch.startswith("^") else t_anch
-                label = f"{label}:{clean_anch}"
-            if has_alias and alias:
-                display = alias.lstrip("#^")
-            elif target_slug and target_slug in titles_map:
-                display = titles_map[target_slug]
-            else:
-                display = t_file
-            if label:
-                return f"[{display}](#{label})"
-            return display
-
-        s = re.sub(r"(!?)\[\[([^\]\n]+)\]\](?:\{[^}\n]+\})?", _wiki_repl, s)
         processed_parts.append(s)
 
     return title_display, "".join(processed_parts)
@@ -1571,8 +1581,9 @@ def _build_color_and_box_defs(lang: str) -> str:
     coltitle=white,
     title={{#1}},
     boxrule=0.5pt,
+    top=2.5mm, bottom=2.5mm, left=3.5mm, right=3.5mm,
     after upper={{%
-      \par\smallskip
+      \par\vspace{{5pt}}{{\color{{umkoTeal!30}}\hrule height 0.4pt}}\vspace{{5pt}}
       \noindent\begin{{minipage}}[c]{{1.7cm}}
         \centering\qrcode[height=1.45cm]{{#2}}
       \end{{minipage}}\hfill
