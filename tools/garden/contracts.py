@@ -48,7 +48,7 @@ VALID_ANSWER_TYPES = frozenset({"proof", "find_and_prove", "short_answer", "calc
 VALID_GGB_APPS = frozenset(
     {"graphing", "geometry", "3d", "classic", "suite", "scientific", "notes", "evaluator"}
 )
-VALID_VISUAL_ENGINES = frozenset({"mafs", "jsxgraph", "geogebra", "canvas"})
+VALID_VISUAL_ENGINES = frozenset({"mafs", "jsxgraph", "geogebra", "mathplot", "microlab", "canvas"})
 VALID_KERNEL_LANGS = frozenset({"python", "sage", "julia", "lean4", "isabelle"})
 VALID_VALUE_TYPES = frozenset({"boolean", "numeric", "cardinal", "parametric"})
 VALID_FOUNDATIONAL_CONTEXTS = frozenset(

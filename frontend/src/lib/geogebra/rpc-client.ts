@@ -7,7 +7,7 @@ export type CanvasThemeMode = 'light' | 'dark' | 'sepia';
 
 export interface LabHandle {
   labId: string;
-  engine: 'geogebra' | 'mathplot';
+  engine: 'geogebra' | 'mathplot' | 'microlab';
   isReady(): boolean;
   setValues(values: Record<string, number | boolean | string>): Promise<void>;
   tweenValues(values: Record<string, number | boolean | string>, durationMs?: number): Promise<void>;

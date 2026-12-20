@@ -1110,3 +1110,76 @@ def test_export_tex_bidi_section_refs_wikilink_math_pane_titles_and_leaks() -> N
         assert r"\lr{§۳.۳}" in res.stdout
         assert r"\lr{§§۲.۱--۲.۳}" in res.stdout
         assert r"\lr{§۱.۲۰}(ب)" in res.stdout
+
+
+def test_export_tex_microlab_and_multipanel_pdf_states(tmp_path: Path) -> None:
+    """Ensure microlab fences convert and render multi-panel minipage strips."""
+    import json
+
+    from tools.garden.export_tex import _preprocess_umko_markdown_for_latex
+
+    repo_root = Path(__file__).resolve().parents[1]
+    manifest_path = repo_root / "frontend" / "src" / "data" / "geogebra-posters.json"
+    poster_dir = repo_root / "frontend" / "public" / "lab-posters"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    p1 = poster_dir / "__pytest_panel_1.png"
+    p2 = poster_dir / "__pytest_panel_2.png"
+    orig_manifest = manifest_path.read_text(encoding="utf-8")
+    try:
+        poster_dir.mkdir(parents=True, exist_ok=True)
+        p1.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 32)
+        p2.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 32)
+        manifest["panels:__pytest-ml"] = [
+            "/lab-posters/__pytest_panel_1.png",
+            "/lab-posters/__pytest_panel_2.png",
+        ]
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+        md = """---
+title_fa: "آزمایشگاه تست"
+---
+
+```microlab
+id: "__pytest-ml"
+widget: "tromino"
+pdfStates:
+  - label: "$n = 1$"
+    set: { n: 1 }
+  - label: "$n = 2$"
+    set: { n: 2 }
+caption: "تست نوار دوگانه"
+```
+"""
+        _, body = _preprocess_umko_markdown_for_latex(md, "demo-ml", {}, {}, lang="fa")
+        assert ".umko-lab" in body
+        assert 'panels="' in body
+        assert 'panel_labels="$n = 1$|$n = 2$"' in body
+
+        if shutil.which("pandoc"):
+            lua_filter = repo_root / "tools" / "garden" / "filters" / "umko_export.lua"
+            res = subprocess.run(
+                [
+                    "pandoc",
+                    "-f",
+                    "markdown+tex_math_dollars+fenced_divs",
+                    "-t",
+                    "latex",
+                    "--lua-filter",
+                    str(lua_filter),
+                    "-M",
+                    "lang=fa",
+                ],
+                input=body,
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+            assert r"\begin{visuallabbox}" in res.stdout
+            assert r"\begin{minipage}[t]{0.475\linewidth}" in res.stdout
+            assert "(الف)" in res.stdout
+            assert "(ب)" in res.stdout
+    finally:
+        manifest_path.write_text(orig_manifest, encoding="utf-8")
+        p1.unlink(missing_ok=True)
+        p2.unlink(missing_ok=True)
+

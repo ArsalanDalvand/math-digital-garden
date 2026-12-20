@@ -3,14 +3,14 @@ import LabsCatalog, { type LabCatalogItem } from '../components/labs/LabsCatalog
 import staticLabPosters from '../data/geogebra-posters.json';
 import Reader from '../layouts/Reader.astro';
 import { getKnowledgeIndex } from '../lib/catalogue.mjs';
-import { computeGeoGebraHash, parseGeoGebra, parseMathPlot } from '../lib/obsidian-plugins.mjs';
+import { computeGeoGebraHash, parseGeoGebra, parseMathPlot, parseMicrolab } from '../lib/obsidian-plugins.mjs';
 import { detectNoteLang, localizedNoteTitle } from '../lib/pipeline/wikilink-utils.mjs';
 
 export const prerender = false;
 
 const index = await getKnowledgeIndex();
 const posters = staticLabPosters as Record<string, string>;
-const fenceRe = /```(geogebra|ggb|mathplot)[ \t]*\r?\n([\s\S]*?)\r?\n```/gi;
+const fenceRe = /```(geogebra|ggb|mathplot|microlab)[ \t]*\r?\n([\s\S]*?)\r?\n```/gi;
 const noteBySlug = new Map(index.notes.map((n) => [n.slug, n]));
 
 const CHAPTER_LABELS: Record<string, { fa: string; en: string }> = {
@@ -28,7 +28,7 @@ const initialLabs: LabCatalogItem[] = [];
 for (const note of index.notes) {
   const rm = (note.render_meta ?? {}) as Record<string, unknown>;
   const raw = String(note.current_content || '');
-  const isVisualLab = rm.kind === 'visual_lab' || /```(?:geogebra|ggb|mathplot)/i.test(raw);
+  const isVisualLab = rm.kind === 'visual_lab' || /```(?:geogebra|ggb|mathplot|microlab)/i.test(raw);
   if (!isVisualLab) continue;
 
   const lang: 'fa' | 'en' = detectNoteLang(note) === 'en' ? 'en' : 'fa';
@@ -44,10 +44,21 @@ for (const note of index.notes) {
   while ((m = re.exec(raw)) !== null) {
     const fenceLang = m[1].toLowerCase();
     try {
-      const cfg = fenceLang === 'mathplot' ? parseMathPlot(m[2]) : parseGeoGebra(m[2]);
+      const cfg =
+        fenceLang === 'mathplot'
+          ? parseMathPlot(m[2])
+          : fenceLang === 'microlab'
+            ? parseMicrolab(m[2])
+            : parseGeoGebra(m[2]);
       const id = cfg.id || '';
       if (id) labIds.push(id);
-      engines.add(cfg.engine === 'mathplot' || fenceLang === 'mathplot' ? 'MathPlot' : 'GeoGebra');
+      engines.add(
+        cfg.engine === 'microlab' || fenceLang === 'microlab'
+          ? 'Microlab'
+          : cfg.engine === 'mathplot' || fenceLang === 'mathplot'
+            ? 'MathPlot'
+            : 'GeoGebra',
+      );
       if (!poster) {
         const h = computeGeoGebraHash(cfg);
         poster = cfg.poster || (id ? posters[`id:${id}`] : '') || posters[`hash:${h}`] || '';

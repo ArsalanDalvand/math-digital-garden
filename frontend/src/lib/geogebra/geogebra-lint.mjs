@@ -3,7 +3,7 @@
  * Reused identically by `tools/garden/doc_linter.mjs` (CLI) and `editor-umko-lint.ts` (CodeMirror).
  */
 
-import { parseGeoGebra, parseMathPlot } from '../obsidian-plugins.mjs';
+import { parseGeoGebra, parseMathPlot, parseMicrolab } from '../obsidian-plugins.mjs';
 import { validateExpression } from './expression-eval.mjs';
 
 const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})([a-zA-Z0-9_-]*)/;
@@ -201,7 +201,10 @@ export function lintGeoGebraBlocks(markdownText, opts = {}) {
       fenceChar = openM[1][0];
       fenceLen = openM[1].length;
       const lang = (openM[2] || '').toLowerCase();
-      activeLabLang = lang === 'geogebra' || lang === 'ggb' || lang === 'mathplot' ? lang : '';
+      activeLabLang =
+        lang === 'geogebra' || lang === 'ggb' || lang === 'mathplot' || lang === 'microlab'
+          ? lang
+          : '';
       activeStartLine = lineNum;
       buf = [];
       continue;
@@ -214,7 +217,11 @@ export function lintGeoGebraBlocks(markdownText, opts = {}) {
           const rawYaml = buf.join('\n');
           try {
             const cfg =
-              activeLabLang === 'mathplot' ? parseMathPlot(rawYaml) : parseGeoGebra(rawYaml);
+              activeLabLang === 'mathplot'
+                ? parseMathPlot(rawYaml)
+                : activeLabLang === 'microlab'
+                  ? parseMicrolab(rawYaml)
+                  : parseGeoGebra(rawYaml);
             const labId = cfg.id ? String(cfg.id) : '';
             if (labId) {
               if (labsVars.has(labId)) {
@@ -355,6 +362,59 @@ export function lintGeoGebraBlocks(markdownText, opts = {}) {
                   message: `فرمول ریاضی درون explain بدون $...$ نوشته شده است («${rawMatch}»)؛ در نمایش RTL وارونه می‌شود.`,
                 });
               }
+            }
+
+            // Validate MathPlot v2 primitive expressions (plots, regions, labels, repeat, draggable)
+            const checkExpr = (/** @type {unknown} */ expr, /** @type {string} */ label) => {
+              if (typeof expr === 'string' && expr.trim() && !validateExpression(expr).ok) {
+                issues.push({
+                  line: activeStartLine,
+                  severity: 'error',
+                  code: 'GGB-006',
+                  message: `عبارت ریاضی نامعتبر در ${label}: «${expr}»`,
+                });
+              }
+            };
+            const checkPrimitiveList = (/** @type {Record<string, any>} */ src, /** @type {string} */ prefix) => {
+              for (const pl of Array.isArray(src.plots) ? src.plots : []) {
+                checkExpr(pl?.expr, `${prefix}plots.expr`);
+                checkExpr(pl?.xExpr, `${prefix}plots.xExpr`);
+                checkExpr(pl?.yExpr, `${prefix}plots.yExpr`);
+                checkExpr(pl?.visibleWhen, `${prefix}plots.visibleWhen`);
+              }
+              for (const rg of Array.isArray(src.regions) ? src.regions : []) {
+                for (const k of ['x1', 'x2', 'y1', 'y2', 'visibleWhen']) {
+                  checkExpr(rg?.[k], `${prefix}regions.${k}`);
+                }
+              }
+              for (const lb of Array.isArray(src.labels) ? src.labels : []) {
+                checkExpr(lb?.x, `${prefix}labels.x`);
+                checkExpr(lb?.y, `${prefix}labels.y`);
+                checkExpr(lb?.visibleWhen, `${prefix}labels.visibleWhen`);
+              }
+              for (const iv of Array.isArray(src.intervals) ? src.intervals : []) {
+                for (const k of ['from', 'to', 'y', 'visibleWhen']) {
+                  checkExpr(iv?.[k], `${prefix}intervals.${k}`);
+                }
+              }
+              for (const sg of Array.isArray(src.segments) ? src.segments : []) {
+                for (const k of ['x1', 'y1', 'x2', 'y2', 'visibleWhen']) {
+                  checkExpr(sg?.[k], `${prefix}segments.${k}`);
+                }
+              }
+              for (const pt of Array.isArray(src.points) ? src.points : []) {
+                for (const k of ['x', 'y', 'visibleWhen']) {
+                  checkExpr(pt?.[k], `${prefix}points.${k}`);
+                }
+              }
+            };
+            checkPrimitiveList(cfg, '');
+            for (const rep of Array.isArray(cfg.repeat) ? cfg.repeat : []) {
+              checkExpr(rep?.from, 'repeat.from');
+              checkExpr(rep?.to, 'repeat.to');
+              checkExpr(rep?.step, 'repeat.step');
+              checkExpr(rep?.visibleWhen, 'repeat.visibleWhen');
+              checkPrimitiveList(rep || {}, 'repeat.');
             }
 
             if (typeof cfg.caption === 'string') {

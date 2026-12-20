@@ -1205,6 +1205,7 @@ def _preprocess_umko_markdown_for_latex(
                 "geogebra": "Interactive GeoGebra Lab",
                 "ggb": "Interactive GeoGebra Lab",
                 "mathplot": "Interactive MathPlot Figure",
+                "microlab": "Interactive Microlab",
                 "mafs": "Interactive Mafs Figure",
                 "jsxgraph": "Interactive JSXGraph Figure",
                 "fletcher": "Fletcher Commutative Diagram",
@@ -1216,6 +1217,7 @@ def _preprocess_umko_markdown_for_latex(
                 "geogebra": "آزمایشگاه تعاملی جئوجبرا",
                 "ggb": "آزمایشگاه تعاملی جئوجبرا",
                 "mathplot": "نمودار تعاملی MathPlot",
+                "microlab": "آزمایشگاه تعاملی",
                 "mafs": "نمودار تعاملی Mafs",
                 "jsxgraph": "نمودار هندسی JSXGraph",
                 "fletcher": "دیاگرام جابه‌جایی Fletcher",
@@ -1258,11 +1260,29 @@ def _preprocess_umko_markdown_for_latex(
 
         legend_lines: list[str] = []
         legend_colors: list[str] = []
-        if fence_lang in {"geogebra", "ggb", "mathplot"}:
+        panel_paths: list[str] = []
+        panel_labels: list[str] = []
+        if fence_lang in {"geogebra", "ggb", "mathplot", "microlab"}:
             try:
                 parsed_cfg = yaml.safe_load(content)
             except Exception:
                 parsed_cfg = None
+            raw_pdf_states = parsed_cfg.get("pdfStates") if isinstance(parsed_cfg, dict) else None
+            if lab_id and isinstance(raw_pdf_states, list) and len(raw_pdf_states) >= 2:
+                rel_panels = ggb_posters.get(f"panels:{lab_id}", [])
+                if isinstance(rel_panels, list) and len(rel_panels) >= 2:
+                    for idx, rel_p in enumerate(rel_panels[: len(raw_pdf_states)]):
+                        if not isinstance(rel_p, str):
+                            continue
+                        cand = repo_root / "frontend" / "public" / rel_p.lstrip("/")
+                        if cand.is_file():
+                            panel_paths.append(str(cand))
+                            st_entry = raw_pdf_states[idx] if idx < len(raw_pdf_states) else {}
+                            if isinstance(st_entry, dict):
+                                lbl = str(st_entry.get("label") or f"({idx + 1})")
+                            else:
+                                lbl = f"({idx + 1})"
+                            panel_labels.append(lbl.replace("|", "/"))
             raw_explain = parsed_cfg.get("explain") if isinstance(parsed_cfg, dict) else None
             if isinstance(raw_explain, list):
                 for entry in raw_explain[:4]:
@@ -1284,20 +1304,26 @@ def _preprocess_umko_markdown_for_latex(
                             legend_lines.append(f"- {txt}")
 
         colors_attr = ",".join(legend_colors)
+        panel_attr = ""
+        if len(panel_paths) >= 2:
+            panel_attr = (
+                f' panels="{_escape_pandoc_attr("|".join(panel_paths))}"'
+                f' panel_labels="{_escape_pandoc_attr("|".join(panel_labels))}"'
+            )
         attrs = (
             f'.umko-lab title="{_escape_pandoc_attr(title)}" '
             f'url="{_escape_pandoc_attr(online_url)}" '
             f'poster="{_escape_pandoc_attr(abs_poster)}" '
             f'maxh="{maxh}" '
             f'colors="{colors_attr}" '
-            f'caption="{_escape_pandoc_attr(desc)}"'
+            f'caption="{_escape_pandoc_attr(desc)}"{panel_attr}'
         )
         if legend_lines:
             return f"\n:::: {{{attrs}}}\n" + "\n".join(legend_lines) + "\n::::\n"
         return f"\n:::: {{{attrs}}}\n::::\n"
 
     body = re.sub(
-        r"```(geogebra|ggb|mathplot|mafs|jsxgraph|fletcher|mermaid)\s*\n([\s\S]*?)```",
+        r"```(geogebra|ggb|mathplot|microlab|mafs|jsxgraph|fletcher|mermaid)\s*\n([\s\S]*?)```",
         _visual_repl,
         body,
     )

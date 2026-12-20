@@ -9,14 +9,19 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { computeGeoGebraHash, parseGeoGebra, parseMathPlot } from '../frontend/src/lib/obsidian-plugins.mjs';
-import { computeMathPlotGeometry } from '../frontend/src/lib/geogebra/math-plot.ts';
+import {
+  computeGeoGebraHash,
+  parseGeoGebra,
+  parseMathPlot,
+  parseMicrolab,
+} from '../frontend/src/lib/obsidian-plugins.mjs';
+import { computeMathPlotGeometry } from '../frontend/src/lib/geogebra/math-plot-geometry.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DEFAULT_VAULT = path.resolve(ROOT, '..', 'foundations-to-topology');
 const POSTER_DIR = path.join(ROOT, 'frontend', 'public', 'lab-posters');
 const MANIFEST_PATH = path.join(ROOT, 'frontend', 'src', 'data', 'geogebra-posters.json');
-const FENCE_RE = /```(geogebra|ggb|mathplot)[ \t]*\r?\n([\s\S]*?)\r?\n```/gi;
+const FENCE_RE = /```(geogebra|ggb|mathplot|microlab)[ \t]*\r?\n([\s\S]*?)\r?\n```/gi;
 
 function walkMarkdown(dir, acc = []) {
   if (!fs.existsSync(dir)) return acc;
@@ -94,9 +99,27 @@ async function main() {
     while ((m = re.exec(raw)) !== null) {
       const lang = m[1].toLowerCase();
       try {
-        const cfg = lang === 'mathplot' ? parseMathPlot(m[2]) : parseGeoGebra(m[2]);
+        const cfg =
+          lang === 'mathplot'
+            ? parseMathPlot(m[2])
+            : lang === 'microlab'
+              ? parseMicrolab(m[2])
+              : parseGeoGebra(m[2]);
         const h = computeGeoGebraHash(cfg);
-        if (cfg.engine === 'mathplot' || lang === 'mathplot') {
+        const safeId = (cfg.id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+        if (safeId && fs.existsSync(path.join(POSTER_DIR, `${safeId}.png`))) {
+          const relUrl = `/lab-posters/${safeId}.png`;
+          nextManifest[`hash:${h}`] = relUrl;
+          if (cfg.id) nextManifest[`id:${cfg.id}`] = relUrl;
+          if (Array.isArray(cfg.pdfStates) && cfg.pdfStates.length > 0) {
+            const panels = cfg.pdfStates
+              .map((_, idx) => `/lab-posters/${safeId}--p${idx + 1}.png`)
+              .filter((u) => fs.existsSync(path.join(POSTER_DIR, path.basename(u))));
+            if (panels.length >= 2) {
+              nextManifest[`panels:${cfg.id}`] = panels;
+            }
+          }
+        } else if (cfg.engine === 'mathplot' || lang === 'mathplot') {
           const fname = `${cfg.id || 'mathplot'}-${h}.svg`;
           const outPath = path.join(POSTER_DIR, fname);
           if (!fs.existsSync(outPath)) {
@@ -106,16 +129,15 @@ async function main() {
           const relUrl = `/lab-posters/${fname}`;
           nextManifest[`hash:${h}`] = relUrl;
           if (cfg.id) nextManifest[`id:${cfg.id}`] = relUrl;
-        } else {
-          const safeId = (cfg.id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
-          if (safeId && fs.existsSync(path.join(POSTER_DIR, `${safeId}.png`))) {
-            const relUrl = `/lab-posters/${safeId}.png`;
-            nextManifest[`hash:${h}`] = relUrl;
-            if (cfg.id) nextManifest[`id:${cfg.id}`] = relUrl;
-          }
-          if (verifyCommands && Array.isArray(cfg.commands) && cfg.commands.length === 0 && !cfg.materialId && !cfg.filename) {
-            throw new Error(`Empty GeoGebra commands in ${path.relative(vaultDir, file)}`);
-          }
+        } else if (
+          verifyCommands &&
+          cfg.engine !== 'microlab' &&
+          Array.isArray(cfg.commands) &&
+          cfg.commands.length === 0 &&
+          !cfg.materialId &&
+          !cfg.filename
+        ) {
+          throw new Error(`Empty GeoGebra commands in ${path.relative(vaultDir, file)}`);
         }
       } catch (err) {
         if (verifyCommands) {

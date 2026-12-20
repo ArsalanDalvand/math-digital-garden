@@ -814,7 +814,8 @@ pre {
   }
 
   [data-geogebra],
-  [data-mathplot] {
+  [data-mathplot],
+  [data-microlab] {
     position: relative;
     margin-block: 1.5rem;
     border: 1px solid var(--border);
@@ -827,6 +828,7 @@ pre {
 
   [data-geogebra]:fullscreen,
   [data-mathplot]:fullscreen,
+  [data-microlab]:fullscreen,
   .mermaid-diagram:fullscreen,
   .excalidraw-frame:fullscreen,
   .canvas-diagram:fullscreen {
@@ -838,26 +840,30 @@ pre {
   }
 
   [data-geogebra]:fullscreen [data-geogebra-host],
-  [data-mathplot]:fullscreen [data-geogebra-host] {
+  [data-mathplot]:fullscreen [data-geogebra-host],
+  [data-microlab]:fullscreen [data-geogebra-host] {
     flex: 1 1 auto;
     min-height: 60dvh;
   }
 
   [data-geogebra]:fullscreen [data-geogebra-host] iframe,
-  [data-mathplot]:fullscreen [data-geogebra-host] iframe {
+  [data-mathplot]:fullscreen [data-geogebra-host] iframe,
+  [data-microlab]:fullscreen [data-geogebra-host] iframe {
     height: 100% !important;
     min-height: 60dvh;
   }
 
   [data-geogebra] > figcaption,
-  [data-mathplot] > figcaption {
+  [data-mathplot] > figcaption,
+  [data-microlab] > figcaption {
     font-size: 0.875rem;
     color: var(--muted-foreground);
     margin: 0;
   }
 
   [data-geogebra] > figcaption[hidden],
-  [data-mathplot] > figcaption[hidden] {
+  [data-mathplot] > figcaption[hidden],
+  [data-microlab] > figcaption[hidden] {
     display: none;
   }
 
@@ -899,20 +905,25 @@ pre {
 
   [data-geogebra] > button,
   [data-mathplot] > button,
+  [data-microlab] > button,
   [data-geogebra] > details,
   [data-mathplot] > details,
+  [data-microlab] > details,
   [data-geogebra-status] {
     font-size: 0.875rem;
     line-height: 1.7;
   }
 
   [data-geogebra] > button,
-  [data-mathplot] > button {
+  [data-mathplot] > button,
+  [data-microlab] > button,
+  [data-microlab] > button {
     margin: 0.6rem 0.85rem;
   }
 
   [data-geogebra] > details,
   [data-mathplot] > details,
+  [data-microlab] > details,
   [data-geogebra-status] {
     margin: 0;
     padding: 0.5rem 0.85rem;
@@ -920,7 +931,8 @@ pre {
   }
 
   [data-geogebra] > ul,
-  [data-mathplot] > ul {
+  [data-mathplot] > ul,
+  [data-microlab] > ul {
     margin: 0;
     padding: 0.6rem 1.1rem;
     padding-inline-start: 1.65rem;
@@ -1993,7 +2005,7 @@ details.umko-box[open] > summary.umko-box-title::after {
   margin-block: 1.5rem;
 }
 
-.umko-split:has([data-geogebra], [data-mathplot]) {
+.umko-split:has([data-geogebra], [data-mathplot], [data-microlab]) {
   grid-template-columns: minmax(260px, 35fr) minmax(560px, 65fr);
 }
 
@@ -2024,17 +2036,17 @@ details.umko-box[open] > summary.umko-box-title::after {
 }
 
 @container workspace-main (max-width: 960px) {
-  .umko-split:has([data-geogebra], [data-mathplot]) {
+  .umko-split:has([data-geogebra], [data-mathplot], [data-microlab]) {
     grid-template-columns: minmax(0, 1fr);
   }
-  .umko-split:has([data-geogebra], [data-mathplot])[data-sticky] > .umko-pane {
+  .umko-split:has([data-geogebra], [data-mathplot], [data-microlab])[data-sticky] > .umko-pane {
     position: static;
   }
 }
 
 @media (max-width: 56rem) {
   .umko-split,
-  .umko-split:has([data-geogebra], [data-mathplot]) {
+  .umko-split:has([data-geogebra], [data-mathplot], [data-microlab]) {
     grid-template-columns: minmax(0, 1fr);
   }
   .umko-split[data-sticky] > .umko-pane {
@@ -3421,7 +3433,8 @@ article.note ol.is-flashcard-mode > li.is-revealed {
 
 @media (min-width: 1024px) {
   [data-geogebra].is-pinned,
-  [data-mathplot].is-pinned {
+  [data-mathplot].is-pinned,
+  [data-microlab].is-pinned {
     position: fixed;
     inset-inline-end: 1.25rem;
     bottom: 1.25rem;
@@ -3660,21 +3673,108 @@ article.note ol.is-flashcard-mode > li.is-revealed {
   line-height: 1.5;
 }
 
-/* Native MathPlot SVG Styling */
-.mathplot-surface {
+/* Native MathPlot v2 SVG + KaTeX Overlay Styling */
+.mathplot-surface,
+.microlab-surface {
   background: var(--surface);
   color: var(--foreground);
+  position: relative;
+  width: 100%;
+}
+
+.mathplot-surface {
   touch-action: none;
 }
 
-.mathplot-surface[data-canvas-theme='dark'] {
+.mathplot-surface[data-canvas-theme='dark'],
+.microlab-surface[data-canvas-theme='dark'] {
   background: #0f172a;
   color: #e2e8f0;
 }
 
-.mathplot-surface[data-canvas-theme='sepia'] {
+.mathplot-surface[data-canvas-theme='sepia'],
+.microlab-surface[data-canvas-theme='sepia'] {
   background: #f8f2e4;
   color: #292524;
+}
+
+.mathplot-stage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  user-select: none;
+}
+
+.mathplot-svg-host,
+.mathplot-svg,
+.microlab-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.mathplot-katex-layer,
+.mathplot-drag-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.mp-katex-label {
+  position: absolute;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-weight: 600;
+  font-family: var(--font-reading);
+  color: inherit;
+  pointer-events: none;
+}
+
+.mp-katex-label.has-bg {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: color-mix(in oklch, var(--surface) 88%, transparent);
+  backdrop-filter: blur(4px);
+}
+
+.mathplot-surface[data-canvas-theme='dark'] .mp-katex-label.has-bg {
+  background: rgba(15, 23, 42, 0.84);
+}
+
+.mathplot-surface[data-canvas-theme='sepia'] .mp-katex-label.has-bg {
+  background: rgba(248, 242, 228, 0.88);
+}
+
+.mp-katex-inline .katex {
+  font-size: 0.96em;
+}
+
+.mp-drag-handle {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  transform: translate(-50%, -50%);
+  border: 2.5px solid var(--mp-handle-color, #2563eb);
+  background: color-mix(in oklch, var(--mp-handle-color, #2563eb) 18%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--surface) 80%, transparent);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  padding: 0;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.mp-drag-handle:hover,
+.mp-drag-handle:focus-visible {
+  transform: translate(-50%, -50%) scale(1.22);
+  box-shadow: 0 0 0 4px color-mix(in oklch, var(--mp-handle-color, #2563eb) 28%, transparent);
+  outline: none;
+}
+
+.mp-drag-handle.is-dragging {
+  cursor: grabbing;
+  transform: translate(-50%, -50%) scale(1.28);
 }
 
 .mathplot-svg .mp-grid {
@@ -3728,6 +3828,7 @@ article.note ol.is-flashcard-mode > li.is-revealed {
   .geogebra-mobile-presets,
   [data-geogebra] > button,
   [data-mathplot] > button,
+  [data-microlab] > button,
   [data-geogebra-host] iframe {
     display: none !important;
   }

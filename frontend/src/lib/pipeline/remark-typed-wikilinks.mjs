@@ -8,6 +8,7 @@ import {
   computeGeoGebraHash,
   parseGeoGebra,
   parseMathPlot,
+  parseMicrolab,
   resolveVaultImage,
 } from '../obsidian-plugins.mjs';
 import staticLabPosters from '../../data/geogebra-posters.json' with { type: 'json' };
@@ -450,20 +451,24 @@ export function remarkTypedWikilinks(options = {}) {
               },
             ],
           };
-        } else if (lang === 'geogebra' || lang === 'ggb' || lang === 'mathplot') {
+        } else if (lang === 'geogebra' || lang === 'ggb' || lang === 'mathplot' || lang === 'microlab') {
           try {
             const config =
               lang === 'mathplot'
                 ? parseMathPlot(node.value, vaultAssets)
-                : parseGeoGebra(node.value, vaultAssets);
+                : lang === 'microlab'
+                  ? parseMicrolab(node.value, vaultAssets)
+                  : parseGeoGebra(node.value, vaultAssets);
             const effectiveLang =
               noteLang === 'en' || file.data?.umko?.lang === 'en' ? 'en' : 'fa';
             const hashKey = computeGeoGebraHash(config);
-            const posterMap = /** @type {Record<string, string>} */ (staticLabPosters || {});
+            const posterMap = /** @type {Record<string, string | string[]>} */ (staticLabPosters || {});
+            const idPoster = config.id ? posterMap[`id:${config.id}`] : undefined;
+            const hashPoster = posterMap[`hash:${hashKey}`];
             const resolvedPoster =
               config.poster ||
-              (config.id ? posterMap[`id:${config.id}`] : undefined) ||
-              posterMap[`hash:${hashKey}`] ||
+              (typeof idPoster === 'string' ? idPoster : undefined) ||
+              (typeof hashPoster === 'string' ? hashPoster : undefined) ||
               '';
 
             const playFromFm = Boolean(file.data?.umko?.ggb_play_button);
@@ -569,7 +574,12 @@ export function remarkTypedWikilinks(options = {}) {
             };
 
             const isMathPlot = enrichedConfig.engine === 'mathplot' || lang === 'mathplot';
-            const attrName = isMathPlot ? 'data-mathplot' : 'data-geogebra';
+            const isMicrolab = enrichedConfig.engine === 'microlab' || lang === 'microlab';
+            const attrName = isMicrolab
+              ? 'data-microlab'
+              : isMathPlot
+                ? 'data-mathplot'
+                : 'data-geogebra';
             const loadText =
               effectiveLang === 'en' ? 'Load interactive figure' : 'بارگذاری رسم تعاملی';
             const sourceLabel = effectiveLang === 'en' ? 'Source code' : 'کد اصلی رسم';

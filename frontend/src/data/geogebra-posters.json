@@ -40,5 +40,60 @@
   "hash:32b0ff42c04a09c6": "/lab-posters/supremum-nth-root-lab.png",
   "hash:f981cce47f433890": "/lab-posters/cantor-lab.png",
   "hash:f143f501c71e85bd": "/lab-posters/lp-unit-balls-lab.png",
-  "hash:21c42a229d77f3ce": "/lab-posters/open-cover-lab.png"
+  "hash:21c42a229d77f3ce": "/lab-posters/open-cover-lab.png",
+  "hash:b5e212cc9358c780": "/lab-posters/venn-lab.png",
+  "panels:venn-lab": [
+    "/lab-posters/venn-lab--p1.png",
+    "/lab-posters/venn-lab--p2.png"
+  ],
+  "hash:4a9a8653029ff4bf": "/lab-posters/quantifier-lab.png",
+  "panels:quantifier-lab": [
+    "/lab-posters/quantifier-lab--p1.png",
+    "/lab-posters/quantifier-lab--p2.png"
+  ],
+  "hash:4620cfc1c1af8e85": "/lab-posters/tromino-lab.png",
+  "panels:tromino-lab": [
+    "/lab-posters/tromino-lab--p1.png",
+    "/lab-posters/tromino-lab--p2.png",
+    "/lab-posters/tromino-lab--p3.png"
+  ],
+  "hash:8f5318d3bf94e71f": "/lab-posters/countability-zigzag-lab.png",
+  "panels:countability-zigzag-lab": [
+    "/lab-posters/countability-zigzag-lab--p1.png",
+    "/lab-posters/countability-zigzag-lab--p2.png"
+  ],
+  "hash:9b575e8bab291f77": "/lab-posters/complex-loci-lab.png",
+  "panels:complex-loci-lab": [
+    "/lab-posters/complex-loci-lab--p1.png",
+    "/lab-posters/complex-loci-lab--p2.png",
+    "/lab-posters/complex-loci-lab--p3.png"
+  ],
+  "hash:7244f9a908395605": "/lab-posters/supremum-nth-root-lab.png",
+  "panels:supremum-nth-root-lab": [
+    "/lab-posters/supremum-nth-root-lab--p1.png",
+    "/lab-posters/supremum-nth-root-lab--p2.png"
+  ],
+  "hash:0c908a853e2174e1": "/lab-posters/cantor-lab.png",
+  "panels:cantor-lab": [
+    "/lab-posters/cantor-lab--p1.png",
+    "/lab-posters/cantor-lab--p2.png",
+    "/lab-posters/cantor-lab--p3.png"
+  ],
+  "hash:63fb8b32b28c246e": "/lab-posters/lp-unit-balls-lab.png",
+  "panels:lp-unit-balls-lab": [
+    "/lab-posters/lp-unit-balls-lab--p1.png",
+    "/lab-posters/lp-unit-balls-lab--p2.png"
+  ],
+  "hash:6f408644cee23e68": "/lab-posters/open-cover-lab.png",
+  "panels:open-cover-lab": [
+    "/lab-posters/open-cover-lab--p1.png",
+    "/lab-posters/open-cover-lab--p2.png"
+  ],
+  "hash:3ebe7b8ac96016d6": "/lab-posters/venn-lab.png",
+  "hash:85ac870342e3c357": "/lab-posters/quantifier-lab.png",
+  "hash:18af5fd681d3ffe2": "/lab-posters/countability-zigzag-lab.png",
+  "hash:c98a875e936a969a": "/lab-posters/complex-loci-lab.png",
+  "hash:a5c720d9475e720d": "/lab-posters/supremum-nth-root-lab.png",
+  "hash:d1d2a4f2d766cabe": "/lab-posters/cantor-lab.png",
+  "hash:d2242f038ff7ef97": "/lab-posters/lp-unit-balls-lab.png"
 }

@@ -30,8 +30,9 @@ export interface LabExplainItem {
 
 export interface ParsedLabConfig extends MathPlotConfig {
   id?: string;
+  widget?: string;
   appName?: string;
-  engine?: 'geogebra' | 'websimple' | 'mathplot' | 'auto';
+  engine?: 'geogebra' | 'websimple' | 'mathplot' | 'microlab' | 'auto';
   clickToLoad?: boolean | 'auto';
   themeMode?: 'auto' | 'light' | 'dark';
   playButton?: boolean;
@@ -162,7 +163,7 @@ async function copyClipboard(text: string): Promise<boolean> {
 function shouldDeferAutoLoad(config: ParsedLabConfig): boolean {
   if (config.clickToLoad === true) return true;
   if (config.clickToLoad === false) return false;
-  if (config.engine === 'mathplot') return false;
+  if (config.engine === 'mathplot' || config.engine === 'microlab') return false;
   if (config.poe) return true;
   const conn = (navigator as unknown as { connection?: { saveData?: boolean } }).connection;
   if (conn?.saveData) return true;
@@ -220,7 +221,8 @@ function setupFigure(figure: HTMLElement, idxFallback: number): void {
   if (instances.has(figure)) return;
   const rawGgb = figure.getAttribute('data-geogebra');
   const rawMp = figure.getAttribute('data-mathplot');
-  const rawJson = rawMp || rawGgb;
+  const rawMl = figure.getAttribute('data-microlab');
+  const rawJson = rawMl || rawMp || rawGgb;
   if (!rawJson) return;
 
   let config: ParsedLabConfig;
@@ -230,7 +232,9 @@ function setupFigure(figure: HTMLElement, idxFallback: number): void {
     return;
   }
 
-  const isMathPlot = Boolean(rawMp || config.engine === 'mathplot');
+  const isMicrolab = Boolean(rawMl || config.engine === 'microlab');
+  const isMathPlot = !isMicrolab && Boolean(rawMp || config.engine === 'mathplot');
+  const isSvgNative = isMathPlot || isMicrolab;
   const lang: 'fa' | 'en' =
     config.lang === 'en' || figure.dataset.geogebraLang === 'en' ? 'en' : 'fa';
   const isEn = lang === 'en';
@@ -261,7 +265,7 @@ function setupFigure(figure: HTMLElement, idxFallback: number): void {
   let lockedTouch = typeof window !== 'undefined' && window.innerWidth < 640;
   let isCustomHeight = false;
   const cfgWidth = Number(config.width) || 800;
-  const cfgHeight = Number(config.height) || (isMathPlot ? 360 : 440);
+  const cfgHeight = Number(config.height) || (isSvgNative ? 480 : 440);
   let customHeightPx = computeFrameHeight(cfgHeight, cfgWidth, figure.clientWidth || host.clientWidth || 0);
   let lastObservedWidth = 0;
   const resizeObs =
@@ -410,13 +414,13 @@ function setupFigure(figure: HTMLElement, idxFallback: number): void {
   });
 
   const fitBtn = makeBtn(isEn ? 'Fit' : 'تنظیم دید', 'data-geogebra-fit');
-  fitBtn.hidden = !config.bounds;
+  fitBtn.hidden = isMicrolab || !config.bounds;
   fitBtn.addEventListener('click', () => {
     if (config.bounds) void handle?.setBounds(config.bounds);
   });
 
   const algebraBtn = makeBtn(isEn ? 'Algebra' : 'پنل جبر', 'data-geogebra-algebra');
-  algebraBtn.hidden = isMathPlot;
+  algebraBtn.hidden = isSvgNative;
   algebraBtn.addEventListener('click', () => {
     algebraOpen = !algebraOpen;
     algebraBtn.setAttribute('aria-pressed', algebraOpen ? 'true' : 'false');
@@ -521,12 +525,12 @@ function setupFigure(figure: HTMLElement, idxFallback: number): void {
   // Touch guard (#16)
   const touchGuard = document.createElement('div');
   touchGuard.className = 'geogebra-touch-guard';
-  touchGuard.hidden = isMathPlot || !lockedTouch;
+  touchGuard.hidden = isSvgNative || !lockedTouch;
   const touchBtn = document.createElement('button');
   touchBtn.type = 'button';
   touchBtn.className = 'geogebra-touch-btn';
   const syncTouchGuard = () => {
-    figure.classList.toggle('is-touch-locked', !isMathPlot && lockedTouch);
+    figure.classList.toggle('is-touch-locked', !isSvgNative && lockedTouch);
     touchBtn.textContent = lockedTouch
       ? isEn
         ? 'Tap to interact with canvas'
@@ -866,6 +870,40 @@ function setupFigure(figure: HTMLElement, idxFallback: number): void {
     const savedState = getLabState(labId)?.values;
     const initVals = { ...initialValues, ...(savedState ?? {}) };
 
+    if (isMicrolab) {
+      loadButton.hidden = true;
+      loadButton.disabled = true;
+      const posterImg = figure.querySelector<HTMLImageElement>('img.geogebra-poster');
+      if (posterImg) posterImg.hidden = true;
+      disposeEngine?.();
+      disposeHandleReg?.();
+      const { mountMicrolab } = await import('./microlabs/registry.ts');
+      if (!figure.isConnected) return;
+      const mounted = mountMicrolab({
+        host,
+        labId,
+        config,
+        lang,
+        initialState: initVals,
+        themeMode: getEffectiveTheme(),
+        onStateChange: handleStateUpdate,
+      });
+      handle = mounted.handle;
+      disposeEngine = mounted.dispose;
+      disposeHandleReg = registerLabHandle(handle);
+      figure.dataset.geogebraLoaded = 'ready';
+      figure.setAttribute('aria-busy', 'false');
+      resetBtn.disabled = false;
+      snapBtn.disabled = false;
+      if (existingXml) await handle.setXml(existingXml);
+      while (pendingParamCalls.length > 0) {
+        const next = pendingParamCalls.shift()!;
+        await (next.tween ? handle.tweenValues(next.params, 260) : handle.setValues(next.params));
+      }
+      andRun?.();
+      return;
+    }
+
     if (isMathPlot) {
       loadButton.hidden = true;
       loadButton.disabled = true;
@@ -1144,8 +1182,8 @@ function setupFigure(figure: HTMLElement, idxFallback: number): void {
 
   loadButton.addEventListener('click', () => void triggerLoad());
 
-  // Auto-open immediately if MathPlot or if shared URL targets this lab
-  if (isMathPlot || (shared && shared.labId === labId)) {
+  // Auto-open immediately if MathPlot/Microlab or if shared URL targets this lab
+  if (isSvgNative || (shared && shared.labId === labId)) {
     void triggerLoad();
   } else if (!shouldDeferAutoLoad(config)) {
     observer?.observe(figure);
@@ -1252,7 +1290,7 @@ export function initGeoGebraLabs(flags?: { web3d?: boolean; webSimple?: boolean 
       }
     }
     let idx = 0;
-    for (const fig of document.querySelectorAll<HTMLElement>('[data-geogebra], [data-mathplot]')) {
+    for (const fig of document.querySelectorAll<HTMLElement>('[data-geogebra], [data-mathplot], [data-microlab]')) {
       setupFigure(fig, idx++);
     }
   };

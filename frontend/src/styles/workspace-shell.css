@@ -1121,6 +1121,7 @@
 
   .workspace-document:has([data-geogebra]),
   .workspace-document:has([data-mathplot]),
+  .workspace-document:has([data-microlab]),
   .workspace-document:has([data-labs-catalog]) {
     max-width: min(1180px, 100%);
   }

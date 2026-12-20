@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { APIRoute } from 'astro';
 import staticLabPosters from '../../data/geogebra-posters.json' with { type: 'json' };
 import { getKnowledgeIndex } from '../../lib/catalogue.mjs';
-import { computeGeoGebraHash, parseGeoGebra, parseMathPlot } from '../../lib/obsidian-plugins.mjs';
+import { computeGeoGebraHash, parseGeoGebra, parseMathPlot, parseMicrolab } from '../../lib/obsidian-plugins.mjs';
 import { detectNoteLang, localizedNoteTitle } from '../../lib/pipeline/wikilink-utils.mjs';
 
 export const prerender = false;
@@ -21,7 +21,7 @@ export interface LabCatalogEntry {
   hasPoe: boolean;
 }
 
-const FENCE_RE = /```(geogebra|ggb|mathplot)[ \t]*\r?\n([\s\S]*?)\r?\n```/gi;
+const FENCE_RE = /```(geogebra|ggb|mathplot|microlab)[ \t]*\r?\n([\s\S]*?)\r?\n```/gi;
 
 let cachedFingerprint = '';
 let cachedEntries: LabCatalogEntry[] = [];
@@ -35,7 +35,7 @@ function extractLabMetadata(raw: string): {
 } {
   const labIds: string[] = [];
   const engines = new Set<string>();
-  const posters = staticLabPosters as Record<string, string>;
+  const posters = staticLabPosters as Record<string, string | string[]>;
   let poster = '';
   let missionCount = 0;
   let hasPoe = false;
@@ -45,16 +45,29 @@ function extractLabMetadata(raw: string): {
   while ((m = re.exec(raw)) !== null) {
     const lang = m[1].toLowerCase();
     try {
-      const cfg = lang === 'mathplot' ? parseMathPlot(m[2]) : parseGeoGebra(m[2]);
+      const cfg =
+        lang === 'mathplot'
+          ? parseMathPlot(m[2])
+          : lang === 'microlab'
+            ? parseMicrolab(m[2])
+            : parseGeoGebra(m[2]);
       const id = cfg.id || '';
       if (id) labIds.push(id);
-      engines.add(cfg.engine === 'mathplot' || lang === 'mathplot' ? 'MathPlot' : 'GeoGebra');
+      engines.add(
+        cfg.engine === 'microlab' || lang === 'microlab'
+          ? 'Microlab'
+          : cfg.engine === 'mathplot' || lang === 'mathplot'
+            ? 'MathPlot'
+            : 'GeoGebra',
+      );
       if (!poster) {
         const h = computeGeoGebraHash(cfg);
+        const byId = id ? posters[`id:${id}`] : undefined;
+        const byHash = posters[`hash:${h}`];
         poster =
           cfg.poster ||
-          (id ? posters[`id:${id}`] : '') ||
-          posters[`hash:${h}`] ||
+          (typeof byId === 'string' ? byId : '') ||
+          (typeof byHash === 'string' ? byHash : '') ||
           '';
       }
       if (Array.isArray(cfg.missions)) missionCount += cfg.missions.length;
@@ -81,7 +94,7 @@ export const GET: APIRoute = async ({ request }) => {
     for (const note of index.notes) {
       const rm = (note.render_meta ?? {}) as Record<string, unknown>;
       const raw = String(note.current_content || '');
-      const isVisualLab = rm.kind === 'visual_lab' || /```(?:geogebra|ggb|mathplot)/i.test(raw);
+      const isVisualLab = rm.kind === 'visual_lab' || /```(?:geogebra|ggb|mathplot|microlab)/i.test(raw);
       if (!isVisualLab) continue;
 
       const lang: 'fa' | 'en' = detectNoteLang(note) === 'en' ? 'en' : 'fa';

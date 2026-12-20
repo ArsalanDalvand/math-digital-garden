@@ -128,6 +128,7 @@ const ALLOWED_DATA_ATTRS = new Set([
   'data-geogebra-poster',
   'data-geogebra-summary',
   'data-mathplot',
+  'data-microlab',
 ]);
 
 /**
@@ -288,7 +289,10 @@ function sanitizeElementProperties(props, tag) {
     if (!ALLOWED_DATA_ATTRS.has(kebab) && !/^data-umko-[a-z0-9-]+$/.test(kebab)) continue;
     if (typeof propVal === 'string' || typeof propVal === 'number' || typeof propVal === 'boolean') {
       const maxLen =
-        kebab === 'data-umko-quiz' || kebab === 'data-geogebra' || kebab === 'data-mathplot'
+        kebab === 'data-umko-quiz' ||
+        kebab === 'data-geogebra' ||
+        kebab === 'data-mathplot' ||
+        kebab === 'data-microlab'
           ? 200_000
           : 500;
       out[kebab] = String(propVal).slice(0, maxLen);

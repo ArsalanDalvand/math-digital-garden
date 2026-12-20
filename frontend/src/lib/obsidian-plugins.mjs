@@ -1,7 +1,8 @@
 import { parse as parseYaml } from 'yaml';
 import { validateExpression } from './geogebra/expression-eval.mjs';
 
-const VALID_ENGINES = new Set(['geogebra', 'websimple', 'mathplot', 'auto']);
+const VALID_ENGINES = new Set(['geogebra', 'websimple', 'mathplot', 'microlab', 'auto']);
+const VALID_MICROLAB_WIDGETS = new Set(['venn', 'cantor', 'tromino', 'cantor-zigzag']);
 const VALID_CONTROL_TYPES = new Set(['slider', 'segmented', 'toggle', 'number']);
 const VALID_THEME_MODES = new Set(['auto', 'light', 'dark']);
 const VALID_SWATCH_STYLES = new Set(['dot', 'line', 'dashed', 'square']);
@@ -27,19 +28,77 @@ function fnv1aHex(str, seed) {
 export function computeGeoGebraHash(config) {
   const payload = JSON.stringify({
     engine: config.engine || 'geogebra',
+    widget: config.widget || '',
     appName: config.appName || 'graphing',
     width: config.width || 700,
     height: config.height || 450,
     bounds: config.bounds || null,
+    equalAxes: Boolean(config.equalAxes),
+    showAxes: config.showAxes !== undefined ? Boolean(config.showAxes) : true,
+    showGrid: config.showGrid !== undefined ? Boolean(config.showGrid) : true,
     commands: Array.isArray(config.commands) ? config.commands : [],
     plots: Array.isArray(config.plots) ? config.plots : [],
     points: Array.isArray(config.points) ? config.points : [],
     segments: Array.isArray(config.segments) ? config.segments : [],
     intervals: Array.isArray(config.intervals) ? config.intervals : [],
+    regions: Array.isArray(config.regions) ? config.regions : [],
+    labels: Array.isArray(config.labels) ? config.labels : [],
+    repeat: Array.isArray(config.repeat) ? config.repeat : [],
+    pdfStates: Array.isArray(config.pdfStates) ? config.pdfStates : [],
     materialId: config.materialId || '',
     filename: config.filename || '',
   });
   return `${fnv1aHex(payload, 0x811c9dc5)}${fnv1aHex(payload, 0x9e3779b1)}`;
+}
+
+/** @param {unknown} rawPdfStates */
+function validatePdfStates(rawPdfStates) {
+  if (!Array.isArray(rawPdfStates) || rawPdfStates.length === 0 || rawPdfStates.length > 4) {
+    throw new Error('Invalid pdfStates list');
+  }
+  return rawPdfStates.map((/** @type {any} */ item, idx) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error(`Invalid pdfStates entry at ${idx}`);
+    }
+    const label =
+      typeof item.label === 'string' && item.label.length <= 200
+        ? item.label
+        : `State ${idx + 1}`;
+    if (!item.set || typeof item.set !== 'object' || Array.isArray(item.set)) {
+      throw new Error(`Invalid pdfStates set at ${idx}`);
+    }
+    /** @type {Record<string, number | boolean | string>} */
+    const cleanSet = {};
+    for (const [k, v] of Object.entries(item.set)) {
+      if (!IDENTIFIER_RE.test(k)) throw new Error(`Invalid pdfStates key: ${k}`);
+      if (typeof v !== 'number' && typeof v !== 'boolean' && typeof v !== 'string') {
+        throw new Error(`Invalid pdfStates value for ${k}`);
+      }
+      cleanSet[k] = v;
+    }
+    return { label, set: cleanSet };
+  });
+}
+
+/** @param {unknown} rawTicks @param {string} key */
+function validateTicks(rawTicks, key) {
+  if (!Array.isArray(rawTicks) || rawTicks.length > 32) {
+    throw new Error(`Invalid ${key}`);
+  }
+  return rawTicks.map((/** @type {any} */ item) => {
+    if (typeof item === 'number' && Number.isFinite(item)) return item;
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      if (typeof item.value !== 'number' || !Number.isFinite(item.value)) {
+        throw new Error(`Invalid ${key} value`);
+      }
+      const label =
+        typeof item.label === 'string' && item.label.length <= 80
+          ? item.label
+          : String(item.value);
+      return { value: item.value, label };
+    }
+    throw new Error(`Invalid ${key} item`);
+  });
 }
 
 /** @param {unknown} rawControls */
@@ -451,6 +510,8 @@ export function parseGeoGebra(raw, assets = [], opts = {}) {
     'textmode',
     'equalAxes',
     'showCanvasSliders',
+    'showAxes',
+    'showGrid',
   ];
   const strings = [
     'id',
@@ -463,6 +524,7 @@ export function parseGeoGebra(raw, assets = [], opts = {}) {
     'keyboardType',
     'summary',
     'poster',
+    'widget',
   ];
   const extraKeys = [
     'engine',
@@ -470,6 +532,7 @@ export function parseGeoGebra(raw, assets = [], opts = {}) {
     'themeMode',
     'bounds',
     'posterState',
+    'pdfStates',
     'watch',
     'controls',
     'readouts',
@@ -480,6 +543,11 @@ export function parseGeoGebra(raw, assets = [], opts = {}) {
     'points',
     'segments',
     'intervals',
+    'regions',
+    'labels',
+    'repeat',
+    'xTicks',
+    'yTicks',
   ];
   const allowed = new Set([
     'appName',
@@ -561,9 +629,53 @@ export function parseGeoGebra(raw, assets = [], opts = {}) {
   if (config.poe !== undefined) config.poe = validatePoe(config.poe);
   if (config.missions !== undefined) config.missions = validateMissions(config.missions);
 
-  for (const listKey of ['plots', 'points', 'segments', 'intervals']) {
+  if (config.engine === 'microlab') {
+    if (typeof config.widget !== 'string' || !VALID_MICROLAB_WIDGETS.has(config.widget)) {
+      throw new Error(`Invalid microlab widget: ${String(config.widget || '')}`);
+    }
+  } else if (config.widget !== undefined && !VALID_MICROLAB_WIDGETS.has(config.widget)) {
+    throw new Error(`Invalid microlab widget: ${String(config.widget)}`);
+  }
+  if (config.pdfStates !== undefined) config.pdfStates = validatePdfStates(config.pdfStates);
+  if (config.xTicks !== undefined) config.xTicks = validateTicks(config.xTicks, 'xTicks');
+  if (config.yTicks !== undefined) config.yTicks = validateTicks(config.yTicks, 'yTicks');
+
+  for (const listKey of ['plots', 'points', 'segments', 'intervals', 'regions']) {
     if (config[listKey] !== undefined && (!Array.isArray(config[listKey]) || config[listKey].length > 40)) {
       throw new Error(`Invalid mathplot ${listKey}`);
+    }
+  }
+  if (config.labels !== undefined && (!Array.isArray(config.labels) || config.labels.length > 48)) {
+    throw new Error('Invalid mathplot labels');
+  }
+  if (config.repeat !== undefined) {
+    if (!Array.isArray(config.repeat) || config.repeat.length > 16) {
+      throw new Error('Invalid mathplot repeat');
+    }
+    for (const rep of config.repeat) {
+      if (!rep || typeof rep !== 'object' || Array.isArray(rep)) {
+        throw new Error('Invalid mathplot repeat entry');
+      }
+      if (typeof rep.var !== 'string' || !IDENTIFIER_RE.test(rep.var)) {
+        throw new Error(`Invalid repeat loop var: ${String(rep.var)}`);
+      }
+      if (rep.maxCount !== undefined && (!Number.isInteger(rep.maxCount) || rep.maxCount < 1 || rep.maxCount > 64)) {
+        throw new Error('Invalid repeat maxCount (1..64)');
+      }
+    }
+  }
+  if (Array.isArray(config.points)) {
+    for (const pt of config.points) {
+      if (pt && typeof pt === 'object' && pt.draggable !== undefined) {
+        if (!pt.draggable || typeof pt.draggable !== 'object' || Array.isArray(pt.draggable)) {
+          throw new Error('Invalid point draggable config');
+        }
+        for (const vKey of ['xVar', 'yVar']) {
+          if (pt.draggable[vKey] !== undefined && (typeof pt.draggable[vKey] !== 'string' || !IDENTIFIER_RE.test(pt.draggable[vKey]))) {
+            throw new Error(`Invalid point draggable ${vKey}`);
+          }
+        }
+      }
     }
   }
 
@@ -587,6 +699,11 @@ export function parseGeoGebra(raw, assets = [], opts = {}) {
 /** @param {string} raw @param {string[]} [assets] */
 export function parseMathPlot(raw, assets = []) {
   return parseGeoGebra(raw, assets, { defaultEngine: 'mathplot' });
+}
+
+/** @param {string} raw @param {string[]} [assets] */
+export function parseMicrolab(raw, assets = []) {
+  return parseGeoGebra(raw, assets, { defaultEngine: 'microlab' });
 }
 
 /** @param {string} name @param {string[]} assets */

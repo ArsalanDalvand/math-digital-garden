@@ -44,7 +44,7 @@ const [{ unified }, { default: remarkParse }, { default: remarkGfm }, { default:
 
 const katex = katexMod.default ?? katexMod;
 const yaml = yamlMod.default ?? yamlMod;
-const { parseGeoGebra, parseMathPlot } = obsidianPlugins;
+const { parseGeoGebra, parseMathPlot, parseMicrolab } = obsidianPlugins;
 const { parseJupyterNotebook, extractNotebookMeta } = jupyterMod;
 const { lintGeoGebraBlocks } = ggbLintMod;
 
@@ -923,9 +923,14 @@ export function lintMarkdownDocument(raw, { relPath = '<memory>', vaultRoot = nu
           line,
           message: `Obsidian-only block \`\`\`${lang}\`\`\` is forbidden on website`,
         });
-      } else if (lang === 'geogebra' || lang === 'ggb' || lang === 'mathplot') {
+      } else if (lang === 'geogebra' || lang === 'ggb' || lang === 'mathplot' || lang === 'microlab') {
         try {
-          const parsed = lang === 'mathplot' ? parseMathPlot(code) : parseGeoGebra(code);
+          const parsed =
+            lang === 'mathplot'
+              ? parseMathPlot(code)
+              : lang === 'microlab'
+                ? parseMicrolab(code)
+                : parseGeoGebra(code);
           if (parsed?.id) labIds.add(String(parsed.id));
           if (parsed?.filename && vaultRoot && !isTemplate) {
             const cleanFilename = path.basename(parsed.filename);

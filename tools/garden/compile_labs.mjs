@@ -21,16 +21,32 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parseGeoGebra } from '../../frontend/src/lib/obsidian-plugins.mjs';
+import {
+  computeGeoGebraHash,
+  parseGeoGebra,
+  parseMathPlot,
+  parseMicrolab,
+} from '../../frontend/src/lib/obsidian-plugins.mjs';
 import {
   evaluateExpression,
   formatReadoutFormula,
 } from '../../frontend/src/lib/geogebra/expression-eval.mjs';
 import { lintGeoGebraBlocks } from '../../frontend/src/lib/geogebra/geogebra-lint.mjs';
+import {
+  computeMathPlotGeometry,
+  renderMathPlotSvgString,
+} from '../../frontend/src/lib/geogebra/math-plot-geometry.mjs';
+import { deriveMicrolabState } from '../../frontend/src/lib/geogebra/microlabs/math-core.mjs';
+import { renderMicrolabSvgString } from '../../frontend/src/lib/geogebra/microlabs/svg-render.mjs';
 
-const COMPILER_VERSION = 2;
+const COMPILER_VERSION = 3;
 const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 const PUBLIC_DIR = path.join(REPO_ROOT, 'frontend/public');
+const KATEX_DIST_DIR = fs.existsSync(path.join(REPO_ROOT, 'frontend/node_modules/katex/dist'))
+  ? path.join(REPO_ROOT, 'frontend/node_modules/katex/dist')
+  : path.join(REPO_ROOT, 'node_modules/katex/dist');
+const VAZIR_FONT_DIR = path.join(REPO_ROOT, 'frontend/node_modules/@fontsource/vazirmatn/files');
+const POSTER_MANIFEST_PATH = path.join(REPO_ROOT, 'frontend/src/data/geogebra-posters.json');
 const SKIP_DIRS = new Set(['node_modules', '.git', '.garden-cache', 'Templates', '_pipeline', 'dist']);
 
 const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})([a-zA-Z0-9_-]*)/;
@@ -214,7 +230,10 @@ function scanFileForLabs(filePath) {
       fenceChar = openM[1][0];
       fenceLen = openM[1].length;
       const lang = (openM[2] || '').toLowerCase();
-      fenceLang = lang === 'geogebra' || lang === 'ggb' ? lang : '';
+      fenceLang =
+        lang === 'geogebra' || lang === 'ggb' || lang === 'mathplot' || lang === 'microlab'
+          ? lang
+          : '';
       startLine = lineNum;
       buf = [];
       continue;
@@ -224,15 +243,28 @@ function scanFileForLabs(filePath) {
         inFence = false;
         if (fenceLang) {
           try {
-            const cfg = parseGeoGebra(buf.join('\n'));
-            if (cfg.engine !== 'mathplot') {
-              labs.push({
-                file: filePath,
-                line: startLine,
-                labId: String(cfg.id || `lab-L${startLine}`),
-                config: cfg,
-              });
-            }
+            const rawYaml = buf.join('\n');
+            const cfg =
+              fenceLang === 'mathplot'
+                ? parseMathPlot(rawYaml)
+                : fenceLang === 'microlab'
+                  ? parseMicrolab(rawYaml)
+                  : parseGeoGebra(rawYaml);
+            const engineKind =
+              cfg.engine === 'microlab' || fenceLang === 'microlab'
+                ? 'microlab'
+                : cfg.engine === 'mathplot' || fenceLang === 'mathplot'
+                  ? 'mathplot'
+                  : 'geogebra';
+            const noteLang = filePath.includes('/en/') ? 'en' : 'fa';
+            labs.push({
+              file: filePath,
+              line: startLine,
+              labId: String(cfg.id || `lab-L${startLine}`),
+              engineKind,
+              noteLang,
+              config: cfg,
+            });
           } catch {
             // Static lint (GGB-001) already records YAML/config parse failures.
           }
@@ -540,6 +572,27 @@ window.__compileGeoGebraLab = async function(payload) {
               try { posterBase64 = api.getPNGBase64(1, false, 72) || ''; } catch {}
             }
 
+            const panelBase64s = [];
+            if (capturePoster && Array.isArray(payload.pdfStates) && payload.pdfStates.length > 0) {
+              for (const ps of payload.pdfStates) {
+                const pVals = { ...posterVals, ...(ps.set || {}) };
+                for (const [k, v] of Object.entries(pVals)) {
+                  const num = typeof v === 'boolean' ? (v ? 1 : 0) : Number(v);
+                  if (Number.isFinite(num) && typeof api.setValue === 'function') {
+                    try { api.setValue(k, num); } catch {}
+                  }
+                }
+                hideManagedSliders(api, config);
+                applyCoord(api, config.bounds, config.equalAxes, w, h);
+                await new Promise(r => setTimeout(r, 120));
+                let pB64 = '';
+                if (typeof api.getPNGBase64 === 'function') {
+                  try { pB64 = api.getPNGBase64(2, false, 300) || ''; } catch {}
+                }
+                panelBase64s.push(pB64);
+              }
+            }
+
             resolve({
               initErrors,
               stateResults,
@@ -548,6 +601,7 @@ window.__compileGeoGebraLab = async function(payload) {
               hasPng: Boolean(posterBase64 && posterBase64.length > 20),
               posterBytes: posterBase64 ? Math.floor((posterBase64.replace(/^data:image\\/png;base64,/, '').length * 3) / 4) : 0,
               posterBase64: capturePoster ? posterBase64 : '',
+              panelBase64s,
             });
           })().catch(reject);
         },
@@ -566,6 +620,91 @@ window.__compileGeoGebraLab = async function(payload) {
 </html>
 `;
 
+const SVG_POSTER_HTML = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/katex/katex.min.css">
+<style>
+  @font-face {
+    font-family: 'Vazirmatn';
+    src: url('/vazir/vazirmatn-arabic-400-normal.woff2') format('woff2'), local('Vazirmatn');
+    font-weight: 400;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: 'Vazirmatn';
+    src: url('/vazir/vazirmatn-arabic-700-normal.woff2') format('woff2'), local('Vazirmatn Bold');
+    font-weight: 700;
+    font-display: swap;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #ffffff; font-family: 'Vazirmatn', ui-sans-serif, system-ui, sans-serif; }
+  #svg-stage { position: relative; overflow: hidden; background: #ffffff; }
+  #svg-stage svg { display: block; width: 100%; height: 100%; }
+  #label-layer { position: absolute; inset: 0; pointer-events: none; }
+  .mp-katex-label {
+    position: absolute;
+    line-height: 1.25;
+    white-space: nowrap;
+    font-weight: 600;
+    color: #0f172a;
+  }
+  .mp-katex-label.has-bg {
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.90);
+  }
+  .mp-katex-inline .katex { font-size: 0.98em; }
+</style>
+</head>
+<body>
+<div id="svg-stage"><div id="svg-host"></div><div id="label-layer"></div></div>
+<script src="/katex/katex.min.js"></script>
+<script>
+  function escHtml(raw) {
+    return String(raw).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+  function renderRich(raw) {
+    return String(raw || '').split(/(\\$[^$\\n]+\\$)/g).map(function(part) {
+      if (part.startsWith('$') && part.endsWith('$') && part.length > 2) {
+        try {
+          return '<span dir="ltr" class="mp-katex-inline">' + window.katex.renderToString(part.slice(1, -1), { throwOnError: false, trust: false }) + '</span>';
+        } catch { return '<code dir="ltr">' + escHtml(part.slice(1, -1)) + '</code>'; }
+      }
+      return escHtml(part);
+    }).join('');
+  }
+  window.__renderSvgStage = async function(payload) {
+    const stage = document.getElementById('svg-stage');
+    stage.style.width = payload.width + 'px';
+    stage.style.height = payload.height + 'px';
+    document.getElementById('svg-host').innerHTML = payload.svg;
+    const layer = document.getElementById('label-layer');
+    layer.innerHTML = '';
+    for (const lbl of (payload.labels || [])) {
+      const el = document.createElement('div');
+      el.className = 'mp-katex-label' + (lbl.bg ? ' has-bg' : '');
+      el.style.left = ((lbl.x / payload.width) * 100).toFixed(2) + '%';
+      el.style.top = ((lbl.y / payload.height) * 100).toFixed(2) + '%';
+      el.style.fontSize = (lbl.fontSize || 13) + 'px';
+      if (lbl.color) el.style.color = lbl.color;
+      const tx = lbl.align === 'left' ? '0%' : lbl.align === 'right' ? '-100%' : '-50%';
+      const ty = lbl.valign === 'top' ? '0%' : lbl.valign === 'bottom' ? '-100%' : '-50%';
+      el.style.transform = 'translate(' + tx + ',' + ty + ')';
+      el.dir = /[\\u0600-\\u06FF]/.test(lbl.text || '') ? 'rtl' : 'ltr';
+      el.innerHTML = renderRich(lbl.text);
+      layer.appendChild(el);
+    }
+    if (document.fonts && document.fonts.ready) {
+      await document.fonts.ready;
+    }
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  };
+</script>
+</body>
+</html>`;
+
 function startHarnessServer() {
   const hasWeb3d = fs.existsSync(path.join(PUBLIC_DIR, 'vendor/geogebra/web3d'));
   const hasWebSimple = fs.existsSync(path.join(PUBLIC_DIR, 'vendor/geogebra/webSimple'));
@@ -576,6 +715,40 @@ function startHarnessServer() {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(HARNESS_HTML);
       return;
+    }
+    if (reqUrl.pathname === '/svg-poster.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(SVG_POSTER_HTML);
+      return;
+    }
+    if (reqUrl.pathname.startsWith('/vazir/')) {
+      const rel = reqUrl.pathname.slice('/vazir/'.length);
+      const full = path.resolve(VAZIR_FONT_DIR, rel);
+      if (full.startsWith(VAZIR_FONT_DIR) && fs.existsSync(full) && fs.statSync(full).isFile()) {
+        res.writeHead(200, { 'Content-Type': 'font/woff2' });
+        fs.createReadStream(full).pipe(res);
+        return;
+      }
+    }
+    if (reqUrl.pathname.startsWith('/katex/')) {
+      const rel = reqUrl.pathname.slice('/katex/'.length);
+      const full = path.resolve(KATEX_DIST_DIR, rel);
+      if (full.startsWith(KATEX_DIST_DIR) && fs.existsSync(full) && fs.statSync(full).isFile()) {
+        const ext = path.extname(full).toLowerCase();
+        res.writeHead(200, { 'Content-Type': MIME_MAP[ext] || 'application/octet-stream' });
+        fs.createReadStream(full).pipe(res);
+        return;
+      }
+    }
+    if (reqUrl.pathname.startsWith('/fonts/')) {
+      const rel = reqUrl.pathname.replace(/^\/+/, '');
+      const full = path.resolve(PUBLIC_DIR, rel);
+      if (full.startsWith(PUBLIC_DIR) && fs.existsSync(full) && fs.statSync(full).isFile()) {
+        const ext = path.extname(full).toLowerCase();
+        res.writeHead(200, { 'Content-Type': MIME_MAP[ext] || 'application/octet-stream' });
+        fs.createReadStream(full).pipe(res);
+        return;
+      }
     }
     if (reqUrl.pathname === '/deployggb.js') {
       const p = path.join(PUBLIC_DIR, 'deployggb.js');
@@ -608,6 +781,7 @@ function startHarnessServer() {
       }
       resolve({
         url: `http://127.0.0.1:${addr.port}/harness.html`,
+        svgUrl: `http://127.0.0.1:${addr.port}/svg-poster.html`,
         codebase: hasWeb3d
           ? '/vendor/geogebra/web3d/'
           : hasWebSimple
@@ -663,6 +837,14 @@ function buildTestStates(config, params) {
         values: { ...defaults, [ctrl.name]: ctrl.max },
       });
     }
+  }
+  for (const ps of Array.isArray(config.pdfStates) ? config.pdfStates : []) {
+    const merged = { ...defaults };
+    for (const [k, v] of Object.entries(ps.set || {})) {
+      const n = typeof v === 'boolean' ? (v ? 1 : 0) : Number(v);
+      if (Number.isFinite(n)) merged[k] = n;
+    }
+    states.push({ phase: 'pdfState', label: ps.label || 'panel', line: null, values: merged });
   }
   return states;
 }
@@ -837,11 +1019,53 @@ async function main() {
         ...(executablePath ? { executablePath } : {}),
         headless: true,
       });
-      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-      await page.goto(harness.url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+      const ggbPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      const svgContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
+      const svgPage = await svgContext.newPage();
+      const needsGgb = pendingLabs.some((l) => l.engineKind === 'geogebra');
+      const needsSvg = pendingLabs.some((l) => l.engineKind !== 'geogebra');
+      if (needsGgb) await ggbPage.goto(harness.url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+      if (needsSvg) await svgPage.goto(harness.svgUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+
+      let manifestMap = {};
+      if (postersDir && fs.existsSync(POSTER_MANIFEST_PATH)) {
+        try {
+          manifestMap = JSON.parse(fs.readFileSync(POSTER_MANIFEST_PATH, 'utf8'));
+        } catch {}
+      }
+      let manifestChanged = false;
+
+      const writePanelAndManifest = (lab, safeId, mainPosterB64, panelPaths) => {
+        if (!postersDir) return;
+        const hashKey = computeGeoGebraHash(lab.config);
+        const relMain = `/lab-posters/${safeId}.png`;
+        if (mainPosterB64) {
+          fs.mkdirSync(path.dirname(lab.posterFile), { recursive: true });
+          fs.writeFileSync(lab.posterFile, Buffer.from(mainPosterB64, 'base64'));
+        }
+        const normDir = (d) => {
+          try {
+            return fs.realpathSync(d);
+          } catch {
+            return path.resolve(d);
+          }
+        };
+        const inPublicPosters = normDir(postersDir) === normDir(path.join(PUBLIC_DIR, 'lab-posters'));
+        if (inPublicPosters) {
+          manifestMap[`id:${lab.labId}`] = relMain;
+          manifestMap[`hash:${hashKey}`] = relMain;
+          if (panelPaths.length >= 2) {
+            manifestMap[`panels:${lab.labId}`] = panelPaths;
+          } else {
+            delete manifestMap[`panels:${lab.labId}`];
+          }
+          manifestChanged = true;
+        }
+      };
 
       for (const lab of pendingLabs) {
         labsCompiled += 1;
+        const safeId = lab.labId.replace(/[^a-zA-Z0-9_-]/g, '_');
         const states = buildTestStates(lab.config, lab.params);
         const defaultState = states[0]?.values || {};
         const posterValues = {
@@ -850,14 +1074,112 @@ async function main() {
             ? lab.config.posterState
             : {}),
         };
+
+        // Branch A: Native SVG + KaTeX engines (`mathplot` & `microlab`)
+        if (lab.engineKind === 'mathplot' || lab.engineKind === 'microlab') {
+          const stateResults = states.map((st) => ({
+            phase: st.phase,
+            label: st.label,
+            line: st.line || null,
+            values:
+              lab.engineKind === 'microlab'
+                ? deriveMicrolabState(lab.config.widget || 'venn', st.values)
+                : st.values,
+            nonFiniteVars: [],
+            undefinedAfter: [],
+          }));
+          const labErrs = evaluateNodeSideChecks(lab, stateResults);
+
+          const w = Math.max(320, Number(lab.config.width) || 800);
+          const h = Math.max(200, Number(lab.config.height) || 480);
+
+          const captureSvgState = async (vals) => {
+            let svg = '';
+            let labels = [];
+            if (lab.engineKind === 'mathplot') {
+              const bounds = Array.isArray(lab.config.bounds) && lab.config.bounds.length === 4 ? lab.config.bounds : [-4, 4, -3, 3];
+              const geom = computeMathPlotGeometry(lab.config, vals, bounds, w, h);
+              svg = renderMathPlotSvgString(lab.config, vals, { width: w, height: h, bounds, theme: 'light', includeLabels: false });
+              labels = geom.labels;
+            } else {
+              svg = renderMicrolabSvgString(lab.config.widget || 'venn', vals, {
+                width: w,
+                height: h,
+                theme: 'light',
+                lang: lab.noteLang,
+              });
+            }
+            await svgPage.evaluate((pl) => window.__renderSvgStage(pl), { width: w, height: h, svg, labels });
+            const stageEl = svgPage.locator('#svg-stage');
+            return await stageEl.screenshot({ type: 'png' });
+          };
+
+          const panelPaths = [];
+          try {
+            const mainBuf = await captureSvgState(posterValues);
+            if (!mainBuf || mainBuf.length <= 4000) {
+              labErrs.push({
+                severity: 'error',
+                code: 'GGB-RT-CANVAS',
+                errorKind: 'empty_render',
+                file: lab.file,
+                line: lab.line,
+                labId: lab.labId,
+                phase: 'render',
+                commandIndex: null,
+                command: null,
+                message: `${lab.engineKind} poster rendered blank/too small (${mainBuf?.length || 0}B).`,
+                suggestion: 'Check widget/bounds/plots configuration.',
+              });
+            }
+            if (labErrs.length === 0 && lab.posterFile) {
+              fs.mkdirSync(path.dirname(lab.posterFile), { recursive: true });
+              fs.writeFileSync(lab.posterFile, mainBuf);
+              if (Array.isArray(lab.config.pdfStates) && lab.config.pdfStates.length > 0) {
+                for (let idx = 0; idx < lab.config.pdfStates.length; idx += 1) {
+                  const ps = lab.config.pdfStates[idx];
+                  const pVals = { ...posterValues, ...(ps.set || {}) };
+                  const pBuf = await captureSvgState(pVals);
+                  const pName = `${safeId}--p${idx + 1}.png`;
+                  fs.writeFileSync(path.join(postersDir, pName), pBuf);
+                  panelPaths.push(`/lab-posters/${pName}`);
+                }
+              }
+              writePanelAndManifest(lab, safeId, '', panelPaths);
+            }
+          } catch (err) {
+            labErrs.push({
+              severity: 'error',
+              code: 'GGB-RT-BOOT',
+              errorKind: 'svg_render_error',
+              file: lab.file,
+              line: lab.line,
+              labId: lab.labId,
+              phase: 'render',
+              commandIndex: null,
+              command: null,
+              message: err instanceof Error ? err.message : String(err),
+              suggestion: `Inspect ${lab.engineKind} configuration and KaTeX labels.`,
+            });
+          }
+
+          diagnostics.push(...labErrs);
+          if (labErrs.length === 0) {
+            cache[lab.cacheKey] = { ok: true, at: new Date().toISOString() };
+          }
+          continue;
+        }
+
+        // Branch B: Real GeoGebra HTML5 kernel
         let result;
         try {
-          result = await page.evaluate(
+          result = await ggbPage.evaluate(
             (payload) => window.__compileGeoGebraLab(payload),
             {
               config: lab.config,
               states,
               posterValues,
+              pdfStates: Array.isArray(lab.config.pdfStates) ? lab.config.pdfStates : [],
               codebase: harness.codebase,
               capturePoster: Boolean(lab.posterFile),
               timeoutMs,
@@ -938,11 +1260,26 @@ async function main() {
         if (labErrs.length === 0) {
           cache[lab.cacheKey] = { ok: true, at: new Date().toISOString() };
           if (lab.posterFile && result.posterBase64) {
-            fs.mkdirSync(path.dirname(lab.posterFile), { recursive: true });
             const rawB64 = result.posterBase64.replace(/^data:image\/png;base64,/, '');
-            fs.writeFileSync(lab.posterFile, Buffer.from(rawB64, 'base64'));
+            const panelPaths = [];
+            if (Array.isArray(result.panelBase64s) && result.panelBase64s.length > 0) {
+              fs.mkdirSync(postersDir, { recursive: true });
+              for (let idx = 0; idx < result.panelBase64s.length; idx += 1) {
+                const pRaw = (result.panelBase64s[idx] || '').replace(/^data:image\/png;base64,/, '');
+                if (!pRaw) continue;
+                const pName = `${safeId}--p${idx + 1}.png`;
+                fs.writeFileSync(path.join(postersDir, pName), Buffer.from(pRaw, 'base64'));
+                panelPaths.push(`/lab-posters/${pName}`);
+              }
+            }
+            writePanelAndManifest(lab, safeId, rawB64, panelPaths);
           }
         }
+      }
+
+      if (manifestChanged) {
+        fs.mkdirSync(path.dirname(POSTER_MANIFEST_PATH), { recursive: true });
+        fs.writeFileSync(POSTER_MANIFEST_PATH, `${JSON.stringify(manifestMap, null, 2)}\n`, 'utf8');
       }
     } finally {
       await browser?.close();

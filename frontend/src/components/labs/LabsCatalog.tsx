@@ -24,6 +24,7 @@ export interface LabCatalogItem {
 
 export default function LabsCatalog({ initialLabs }: { initialLabs: LabCatalogItem[] }) {
   const [langFilter, setLangFilter] = useState<'fa' | 'en' | 'all'>('fa');
+  const [engineFilter, setEngineFilter] = useState<'all' | 'MathPlot' | 'Microlab' | 'GeoGebra'>('all');
   const [query, setQuery] = useState('');
   const [onlyRemaining, setOnlyRemaining] = useState(false);
   const [labStates, setLabStates] = useState<LabStateMap>({});
@@ -50,6 +51,7 @@ export default function LabsCatalog({ initialLabs }: { initialLabs: LabCatalogIt
     const q = query.trim().toLowerCase();
     return enriched.filter((item) => {
       if (langFilter !== 'all' && item.lang !== langFilter) return false;
+      if (engineFilter !== 'all' && !item.engines.includes(engineFilter)) return false;
       if (onlyRemaining && item.isComplete) return false;
       if (!q) return true;
       return (
@@ -62,7 +64,7 @@ export default function LabsCatalog({ initialLabs }: { initialLabs: LabCatalogIt
         )
       );
     });
-  }, [enriched, langFilter, onlyRemaining, query]);
+  }, [enriched, langFilter, engineFilter, onlyRemaining, query]);
 
   const { featured, secondary } = useMemo(() => {
     const f: typeof filtered = [];
@@ -175,7 +177,7 @@ export default function LabsCatalog({ initialLabs }: { initialLabs: LabCatalogIt
             <h2 className="m-0 text-lg font-bold">گالری آزمایشگاه‌های بصری و تعاملی</h2>
           </div>
           <p className="mt-1 mb-0 text-sm text-muted-foreground">
-            مجموعهٔ آزمایشگاه‌های GeoGebra و MathPlot با پیش‌بینی تعاملی (POE) و مأموریت‌های اکتشافی.
+            مجموعهٔ آزمایشگاه‌های تعاملی MathPlot v2، Microlab و GeoGebra با پیش‌بینی تعاملی (POE) و مأموریت‌های اکتشافی.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -210,6 +212,22 @@ export default function LabsCatalog({ initialLabs }: { initialLabs: LabCatalogIt
             placeholder="جست‌وجوی آزمایشگاه یا مفهوم (مثلاً سوپریمم، هاینه–بورل، آپولونیوس)…"
             className="w-full rounded-lg border border-border bg-surface py-2 ps-9 pe-3 text-sm text-foreground"
           />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(['all', 'MathPlot', 'Microlab', 'GeoGebra'] as const).map((eng) => (
+            <button
+              key={eng}
+              type="button"
+              onClick={() => setEngineFilter(eng)}
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                engineFilter === eng
+                  ? 'border-primary bg-primary/15 text-primary'
+                  : 'border-border bg-surface text-muted-foreground'
+              }`}
+            >
+              {eng === 'all' ? 'همهٔ موتورها' : eng}
+            </button>
+          ))}
         </div>
         <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground cursor-pointer">
           <input

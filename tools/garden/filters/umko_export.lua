@@ -948,7 +948,43 @@ local function handle_Div(el)
     local parts = {
       "\\begin{visuallabbox}{" .. title_tex .. "}{" .. url .. "}",
     }
-    if #poster > 0 then
+    local panels_raw = el.attributes["panels"] or ""
+    local panel_labels_raw = el.attributes["panel_labels"] or ""
+    local panel_paths = {}
+    local panel_labels = {}
+    if #panels_raw > 0 then
+      for p_item in (panels_raw .. "|"):gmatch("([^|]*)|") do
+        if #p_item > 0 then table.insert(panel_paths, p_item) end
+      end
+      for l_item in (panel_labels_raw .. "|"):gmatch("([^|]*)|") do
+        table.insert(panel_labels, l_item)
+      end
+    end
+
+    if #panel_paths >= 2 then
+      local count = #panel_paths
+      if count > 3 then count = 3 end
+      local col_w = (count == 2) and "0.475\\linewidth" or "0.312\\linewidth"
+      local fa_letters = { "(الف)", "(ب)", "(پ)" }
+      local en_letters = { "(a)", "(b)", "(c)" }
+      local strip = { "\\noindent" }
+      for i = 1, count do
+        local prefix = IS_EN and en_letters[i] or fa_letters[i]
+        local raw_lbl = panel_labels[i] or ""
+        local lbl_tex = (#raw_lbl > 0) and (prefix .. " " .. render_inline_md(raw_lbl)) or prefix
+        table.insert(
+          strip,
+          "\\begin{minipage}[t]{" .. col_w .. "}\\centering"
+            .. "\\setlength{\\fboxsep}{1.5pt}\\setlength{\\fboxrule}{0.35pt}"
+            .. "\\fcolorbox{umkoSlate!24}{white}{\\includegraphics[width=0.98\\linewidth,height=0.32\\textheight,keepaspectratio]{" .. panel_paths[i] .. "}}\\\\[3pt]"
+            .. "{\\scriptsize\\color{black!80} " .. lbl_tex .. "}\\end{minipage}"
+        )
+        if i < count then
+          table.insert(strip, "\\hfill")
+        end
+      end
+      table.insert(parts, table.concat(strip, "\n") .. "\\par\\vspace{5pt}")
+    elseif #poster > 0 then
       local maxh = el.attributes["maxh"] or "0.45\\textheight"
       table.insert(
         parts,
