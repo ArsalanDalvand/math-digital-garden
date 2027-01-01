@@ -218,3 +218,74 @@ slogan_fa: "اصول حاکم بر میدان‌های اسکالر."
   assert.ok(vs.outgoing.includes('field-axioms'));
   assert.deepEqual(fa.reverseRelations.rel_requires, ['vector-space']);
 });
+
+test('Wikilinks with inline KaTeX math aliases render cleanly across MDAST nodes', async () => {
+  const { runUmkoPipeline } = await import('../../frontend/src/lib/pipeline/index.mjs');
+  const slugs = ['supremum-lab', 'lp-unit-balls-visual-lab', 'cantor-lab', 'a', 'b'];
+  const names = new Map(slugs.map((s) => [s, [s]]));
+  const metadata = new Map(
+    slugs.map((s) => [s, { slug: s, title: s, title_fa: s, lang: 'fa' }])
+  );
+
+  // 1. Exact regression case from preface-rudin.md inside :::tab[...]
+  const tabMd =
+    ':::tab[اساتید و دستیاران حل‌تمرین (TA)]\n' +
+    '* آزمایشگاه‌های [[supremum-lab|سوپریمم]]، [[lp-unit-balls-visual-lab|گوی‌های واحد $\\ell^p$]] و [[cantor-lab|کانتور]].\n' +
+    ':::';
+  const tabRes = await runUmkoPipeline(tabMd, { names, metadata, noteLang: 'fa' });
+  assert.doesNotMatch(tabRes.html, /\[\[|\]\]/);
+  assert.match(
+    tabRes.html,
+    /<a href="\/notes\/lp-unit-balls-visual-lab" class="wiki-link" data-note-preview="lp-unit-balls-visual-lab">گوی‌های واحد <span class="katex"/
+  );
+  assert.ok(tabRes.outgoing.includes('lp-unit-balls-visual-lab'));
+  assert.ok(tabRes.outgoing.includes('supremum-lab'));
+  assert.ok(tabRes.outgoing.includes('cantor-lab'));
+
+  // 2. Multiple math nodes in one alias + typed edge attribute + multiple rich wikilinks on same line
+  const multiMd = '[[a|بازهٔ $[0,1]$ و $\\mathbb{R}$]]{rel=uses} و [[b|شمارایی $\\mathbb{Q}$]]';
+  const multiRes = await runUmkoPipeline(multiMd, { names, metadata, noteLang: 'fa' });
+  assert.doesNotMatch(multiRes.html, /\[\[|\]\]/);
+  assert.match(
+    multiRes.html,
+    /<a href="\/notes\/a" class="wiki-link" data-note-preview="a" data-edge-rel="rel_uses">بازهٔ <span class="katex"[\s\S]*? و <span class="katex"/
+  );
+  assert.match(
+    multiRes.html,
+    /<a href="\/notes\/b" class="wiki-link" data-note-preview="b">شمارایی <span class="katex"/
+  );
+  assert.ok(
+    multiRes.typedEdges.some((e) => e.targetSlug === 'a' && e.rel === 'rel_uses')
+  );
+
+  // 3. GFM table cell with rich-alias wikilink
+  const tableMd = '| مرجع |\n| --- |\n| [[lp-unit-balls-visual-lab|گوی $\\ell^p$]] |';
+  const tableRes = await runUmkoPipeline(tableMd, { names, metadata, noteLang: 'fa' });
+  assert.doesNotMatch(tableRes.html, /\[\[|\]\]/);
+  assert.match(
+    tableRes.html,
+    /<td><a href="\/notes\/lp-unit-balls-visual-lab" class="wiki-link" data-note-preview="lp-unit-balls-visual-lab">گوی <span class="katex"/
+  );
+
+  // 4. Safety cases
+  const mathBracketRes = await runUmkoPipeline('$[[1, 2]]$', { names, metadata, noteLang: 'fa' });
+  assert.doesNotMatch(mathBracketRes.html, /class="wiki-link"/);
+
+  const unclosedRes = await runUmkoPipeline(
+    '[[lp-unit-balls-visual-lab|گوی $\\ell^p$ بدون بستن',
+    { names, metadata, noteLang: 'fa' }
+  );
+  assert.match(unclosedRes.html, /بدون بستن/);
+  assert.doesNotMatch(unclosedRes.html, /class="wiki-link"/);
+
+  const mathStartRes = await runUmkoPipeline('[[lp-unit-balls-visual-lab|$\\ell^p$]]', {
+    names,
+    metadata,
+    noteLang: 'fa',
+  });
+  assert.doesNotMatch(mathStartRes.html, /\[\[|\]\]/);
+  assert.match(
+    mathStartRes.html,
+    /<a href="\/notes\/lp-unit-balls-visual-lab" class="wiki-link" data-note-preview="lp-unit-balls-visual-lab"><span class="katex"/
+  );
+});
