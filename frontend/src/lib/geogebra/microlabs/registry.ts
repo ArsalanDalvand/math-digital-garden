@@ -81,6 +81,7 @@ export function mountMicrolab(opts: {
       if (region) {
         extra.probeRegion = region;
         render();
+        opts.onStateChange(deriveMicrolabState(widget, vars, extra));
       }
       return;
     }
@@ -95,7 +96,7 @@ export function mountMicrolab(opts: {
         vars.holeR = r;
         vars.holeC = c;
         render();
-        opts.onStateChange(deriveMicrolabState(widget, vars));
+        opts.onStateChange(deriveMicrolabState(widget, vars, extra));
       }
       return;
     }
@@ -131,7 +132,7 @@ export function mountMicrolab(opts: {
   });
 
   render();
-  opts.onStateChange(deriveMicrolabState(widget, vars));
+  opts.onStateChange(deriveMicrolabState(widget, vars, extra));
 
   const applyVarsImmediate = (incoming: Record<string, number | boolean | string>) => {
     const prevN = vars.n;
@@ -145,7 +146,7 @@ export function mountMicrolab(opts: {
       delete vars.holeC;
     }
     render();
-    opts.onStateChange(deriveMicrolabState(widget, vars));
+    opts.onStateChange(deriveMicrolabState(widget, vars, extra));
   };
 
   const handle: LabHandle = {
@@ -185,7 +186,7 @@ export function mountMicrolab(opts: {
       }
       if (entries.length === 0) {
         render();
-        opts.onStateChange(deriveMicrolabState(widget, vars));
+        opts.onStateChange(deriveMicrolabState(widget, vars, extra));
         return;
       }
       const start = performance.now();
@@ -200,7 +201,7 @@ export function mountMicrolab(opts: {
             vars[k] = Math.round(from + (to - from) * t);
           }
           render();
-          opts.onStateChange(deriveMicrolabState(widget, vars));
+          opts.onStateChange(deriveMicrolabState(widget, vars, extra));
           if (t < 1) tweenRaf = requestAnimationFrame(tick);
           else {
             tweenRaf = 0;
@@ -215,7 +216,7 @@ export function mountMicrolab(opts: {
       for (const k of Object.keys(extra)) delete extra[k];
       Object.assign(vars, defaultVars);
       render();
-      opts.onStateChange(deriveMicrolabState(widget, vars));
+      opts.onStateChange(deriveMicrolabState(widget, vars, extra));
     },
     setBounds: async () => {},
     setAlgebraVisible: async () => {},
@@ -263,7 +264,7 @@ export function mountMicrolab(opts: {
         URL.revokeObjectURL(url);
       }
     },
-    readState: async () => deriveMicrolabState(widget, vars),
+    readState: async () => deriveMicrolabState(widget, vars, extra),
     getXml: async () => JSON.stringify({ vars, extra }),
     setXml: async (raw) => {
       try {
@@ -271,7 +272,7 @@ export function mountMicrolab(opts: {
         if (parsed.vars) Object.assign(vars, parsed.vars);
         if (parsed.extra) Object.assign(extra, parsed.extra);
         render();
-        opts.onStateChange(deriveMicrolabState(widget, vars));
+        opts.onStateChange(deriveMicrolabState(widget, vars, extra));
       } catch {}
     },
     evalPatch: async () => ({ failedCommands: [] }),

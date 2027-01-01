@@ -9,6 +9,7 @@
  */
 
 import {
+  adaptColorForDarkTheme,
   computeMathPlotGeometry,
   normalizeAspectBounds,
   renderMathPlotSvgString,
@@ -267,7 +268,10 @@ export function mountMathPlot(opts: {
       el.style.left = `${((lbl.x / width) * 100).toFixed(2)}%`;
       el.style.top = `${((lbl.y / height) * 100).toFixed(2)}%`;
       el.style.fontSize = `${lbl.fontSize}px`;
-      if (lbl.color) el.style.color = lbl.color;
+      if (lbl.color) {
+        el.style.color =
+          getCurrentTheme() === 'dark' ? adaptColorForDarkTheme(lbl.color) : lbl.color;
+      }
       const tx = lbl.align === 'left' ? '0%' : lbl.align === 'right' ? '-100%' : '-50%';
       const ty = lbl.valign === 'top' ? '0%' : lbl.valign === 'bottom' ? '-100%' : '-50%';
       el.style.transform = `translate(${tx}, ${ty})`;

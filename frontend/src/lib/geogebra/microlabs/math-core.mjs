@@ -247,9 +247,33 @@ const _zigzagCache = buildCantorZigzag(6);
  * Compute derived readout variables exposed by Microlab widgets to Control Deck & compiler.
  * @param {string} widget
  * @param {Record<string, number>} vars
+ * @param {Record<string, string>} [extra]
  * @returns {Record<string, number>}
  */
-export function deriveMicrolabState(widget, vars) {
+export function deriveMicrolabState(widget, vars, extra = {}) {
+  if (widget === 'venn') {
+    const mode = Math.max(1, Math.min(4, Math.round(vars.mode ?? 1)));
+    let inA;
+    let inB;
+    if (extra && extra.probeRegion) {
+      inA = extra.probeRegion === 'onlyA' || extra.probeRegion === 'both' ? 1 : 0;
+      inB = extra.probeRegion === 'onlyB' || extra.probeRegion === 'both' ? 1 : 0;
+    } else if (Number.isFinite(vars.inA) && Number.isFinite(vars.inB)) {
+      inA = vars.inA ? 1 : 0;
+      inB = vars.inB ? 1 : 0;
+    } else {
+      inA = 1;
+      inB = 1;
+    }
+    const inRes = evalVennMembership(mode, inA === 1, inB === 1) ? 1 : 0;
+    return {
+      ...vars,
+      mode,
+      inA,
+      inB,
+      inRes,
+    };
+  }
   if (widget === 'cantor-zigzag') {
     const step = Math.max(1, Math.min(36, Math.round(vars.step ?? 10)));
     const pt = _zigzagCache[step - 1] || _zigzagCache[0];

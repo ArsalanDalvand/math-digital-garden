@@ -4,12 +4,13 @@ import staticLabPosters from '../data/geogebra-posters.json';
 import Reader from '../layouts/Reader.astro';
 import { getKnowledgeIndex } from '../lib/catalogue.mjs';
 import { computeGeoGebraHash, parseGeoGebra, parseMathPlot, parseMicrolab } from '../lib/obsidian-plugins.mjs';
+import { renderInlineMathHtml } from '../lib/inline-katex.mjs';
 import { detectNoteLang, localizedNoteTitle } from '../lib/pipeline/wikilink-utils.mjs';
 
 export const prerender = false;
 
 const index = await getKnowledgeIndex();
-const posters = staticLabPosters as Record<string, string>;
+const posters = staticLabPosters as Record<string, string | string[]>;
 const fenceRe = /```(geogebra|ggb|mathplot|microlab)[ \t]*\r?\n([\s\S]*?)\r?\n```/gi;
 const noteBySlug = new Map(index.notes.map((n) => [n.slug, n]));
 
@@ -61,7 +62,13 @@ for (const note of index.notes) {
       );
       if (!poster) {
         const h = computeGeoGebraHash(cfg);
-        poster = cfg.poster || (id ? posters[`id:${id}`] : '') || posters[`hash:${h}`] || '';
+        const byId = id ? posters[`id:${id}`] : undefined;
+        const byHash = posters[`hash:${h}`];
+        poster =
+          cfg.poster ||
+          (typeof byId === 'string' ? byId : '') ||
+          (typeof byHash === 'string' ? byHash : '') ||
+          '';
       }
       if (Array.isArray(cfg.missions)) missionCount += cfg.missions.length;
       if (cfg.poe) hasPoe = true;
@@ -86,10 +93,12 @@ for (const note of index.notes) {
   const chapterLabel =
     chMetaTitle || (CHAPTER_LABELS[chapter] ? CHAPTER_LABELS[chapter][lang] : chapter);
 
+  const slogan = String((lang === 'en' ? rm.slogan_en : rm.slogan_fa) || rm.slogan_fa || rm.slogan_en || '');
   initialLabs.push({
     slug: note.slug,
     title,
-    slogan: String((lang === 'en' ? rm.slogan_en : rm.slogan_fa) || rm.slogan_fa || rm.slogan_en || ''),
+    slogan,
+    sloganHtml: slogan ? renderInlineMathHtml(slogan) : '',
     lang,
     chapter,
     chapterLabel,

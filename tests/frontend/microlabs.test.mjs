@@ -4,6 +4,7 @@ import {
   buildCantorStages,
   buildCantorZigzag,
   cantorStageStats,
+  deriveMicrolabState,
   evalVennMembership,
   solveTromino,
 } from '../../frontend/src/lib/geogebra/microlabs/math-core.mjs';
@@ -102,4 +103,32 @@ test('parseMicrolab, lintGeoGebraBlocks, and all 4 SVG renderers work cleanly', 
 
   const issues = lintGeoGebraBlocks('```microlab\nid: "ml-bad"\nwidget: "unknown"\ncaption: "x"\n```');
   assert.ok(issues.some((i) => i.code === 'GGB-001'));
+});
+
+test('deriveMicrolabState computes Venn probe membership variables across modes and regions', () => {
+  assert.deepEqual(deriveMicrolabState('venn', { mode: 1 }), { mode: 1, inA: 1, inB: 1, inRes: 1 });
+  assert.deepEqual(deriveMicrolabState('venn', { mode: 1 }, { probeRegion: 'onlyA' }), {
+    mode: 1,
+    inA: 1,
+    inB: 0,
+    inRes: 0,
+  });
+  assert.deepEqual(deriveMicrolabState('venn', { mode: 3 }, { probeRegion: 'onlyA' }), {
+    mode: 3,
+    inA: 1,
+    inB: 0,
+    inRes: 1,
+  });
+  assert.deepEqual(deriveMicrolabState('venn', { mode: 4 }, { probeRegion: 'both' }), {
+    mode: 4,
+    inA: 1,
+    inB: 1,
+    inRes: 0,
+  });
+  assert.deepEqual(deriveMicrolabState('venn', { mode: 2 }, { probeRegion: 'outside' }), {
+    mode: 2,
+    inA: 0,
+    inB: 0,
+    inRes: 0,
+  });
 });

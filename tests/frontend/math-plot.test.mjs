@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  adaptColorForDarkTheme,
   computeMathPlotGeometry,
   normalizeAspectBounds,
   renderMathPlotSvgString,
@@ -91,4 +92,13 @@ caption: 'Bad'
 `;
   const issues = lintGeoGebraBlocks(md);
   assert.ok(issues.some((i) => i.code === 'GGB-006'));
+});
+
+test('adaptColorForDarkTheme lifts dark neutral and saturated hex colors for dark canvas readability', () => {
+  assert.equal(adaptColorForDarkTheme('#1e293b'), '#e2e8f0');
+  assert.equal(adaptColorForDarkTheme('#0f172a'), '#e2e8f0');
+  assert.equal(adaptColorForDarkTheme('#60a5fa'), '#60a5fa');
+  const blue = adaptColorForDarkTheme('#1d4ed8');
+  assert.notEqual(blue, '#1d4ed8');
+  assert.match(blue, /^#[0-9a-f]{6}$/i);
 });

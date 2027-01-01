@@ -201,6 +201,29 @@ function expandPrimitives(config, vars) {
 }
 
 /**
+ * Adapt dark hex label colors for legible contrast on dark surfaces (`#0f172a`).
+ * Neutral dark grays snap to `#e2e8f0`; saturated dark hues blend 45% toward white.
+ * @param {string} color
+ * @returns {string}
+ */
+export function adaptColorForDarkTheme(color) {
+  if (typeof color !== 'string') return '#e2e8f0';
+  const m = /^#([0-9a-f]{6})$/i.exec(color.trim());
+  if (!m) return color;
+  const num = Number.parseInt(m[1], 16);
+  const r = (num >> 16) & 255;
+  const g = (num >> 8) & 255;
+  const b = num & 255;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  if (lum >= 0.42) return color;
+  const spread = Math.max(r, g, b) - Math.min(r, g, b);
+  if (spread < 42) return '#e2e8f0';
+  const blend = (/** @type {number} */ c) => Math.min(255, Math.round(c + (255 - c) * 0.45));
+  const toHex = (/** @type {number} */ c) => c.toString(16).padStart(2, '0');
+  return `#${toHex(blend(r))}${toHex(blend(g))}${toHex(blend(b))}`;
+}
+
+/**
  * Compute full 2D geometry in SVG pixel coordinates for MathPlot v2.
  * @param {Record<string, any>} config
  * @param {Record<string, number>} vars
@@ -617,7 +640,8 @@ export function renderMathPlotSvgString(config, vars, opts = {}) {
     for (const lbl of geom.labels) {
       const anchor = lbl.align === 'left' ? 'start' : lbl.align === 'right' ? 'end' : 'middle';
       const baseline = lbl.valign === 'top' ? 'hanging' : lbl.valign === 'bottom' ? 'auto' : 'middle';
-      const color = lbl.color || palette.fg;
+      const baseColor = lbl.color || palette.fg;
+      const color = theme === 'dark' ? adaptColorForDarkTheme(baseColor) : baseColor;
       const text = stripTexForSvg(lbl.text);
       if (lbl.bg) {
         const w = Math.max(24, text.length * lbl.fontSize * 0.6 + 10);

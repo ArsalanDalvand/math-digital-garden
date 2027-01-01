@@ -11,6 +11,7 @@ export interface LabCatalogItem {
   slug: string;
   title: string;
   slogan: string;
+  sloganHtml?: string;
   lang: 'fa' | 'en';
   chapter: string;
   chapterLabel?: string;
@@ -137,9 +138,15 @@ export default function LabsCatalog({ initialLabs }: { initialLabs: LabCatalogIt
                 </a>
               </h3>
 
-              {item.slogan && (
-                <p className="m-0 text-xs leading-relaxed text-muted-foreground">{item.slogan}</p>
-              )}
+              {item.slogan &&
+                (item.sloganHtml ? (
+                  <p
+                    className="m-0 text-xs leading-relaxed text-muted-foreground"
+                    dangerouslySetInnerHTML={{ __html: item.sloganHtml }}
+                  />
+                ) : (
+                  <p className="m-0 text-xs leading-relaxed text-muted-foreground">{item.slogan}</p>
+                ))}
 
               <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-2">
                 <div className="flex flex-wrap gap-1.5">

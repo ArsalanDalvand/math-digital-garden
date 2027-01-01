@@ -1786,10 +1786,13 @@ This textbook is generated directly from the modular atomic knowledge vault of
   \item \textbf{{Linear deep study (this PDF):}} Every definition, theorem,
   motivation box, structured proof, counterexample, and worked exercise is
   ordered pedagogically for distraction-free reading and printing.
-  \item \textbf{{Interactive knowledge graph \& labs (web):}} Visit
+  \item \textbf{{Interactive knowledge graph \& 3-layer visual labs (web):}} Visit
   \href{{{clean_url}}}{{\texttt{{{bare_url}}}}} or scan any QR code inside a
-  diagram box to launch live GeoGebra applets, collapsible self-test proofs,
-  and prerequisite dependency graphs.
+  diagram strip to launch live MathPlot v2, Microlab, and GeoGebra labs,
+  Exam Drill (collapsible self-test proofs), bilingual EN/FA toggle, and
+  prerequisite dependency graphs.
+  \item \textbf{{Preface \& annotated sources:}} See the opening unnumbered
+  chapters for the pedagogical philosophy, source introductions, and study guides.
 \end{{enumerate}}
 \end{{tcolorbox}}
 \vspace{{0.6cm}}
@@ -1812,10 +1815,13 @@ companion references are cited inside each chapter.
   \item \textbf{{مطالعهٔ خطی و عمیق (همین نسخهٔ \lr{{PDF}}):}} تمام تعاریف،
   قضایا، جعبه‌های شهود و انگیزه، برهان‌های ساختارمند، مثال‌های نقض و حل تشریحی
   تمرین‌ها به ترتیب آموزشی چیده شده‌اند تا برای مطالعهٔ پیوسته و چاپ مناسب باشند.
-  \item \textbf{{گراف دانش و آزمایشگاه‌های تعاملی (وب‌سایت):}} با مراجعه به
+  \item \textbf{{گراف دانش و آزمایشگاه‌های تعاملی سه‌لایه (وب‌سایت):}} با مراجعه به
   \href{{{clean_url}}}{{\lr{{\texttt{{{bare_url}}}}}}} یا اسکن کد \lr{{QR}}
-  درون جعبه‌های آزمایشگاه، می‌توانید نمودارهای تعاملی \lr{{GeoGebra}}، حالت
-  خودآزمایی (تاشو شدن برهان‌ها) و گراف پیش‌نیاز قضایا را ببینید.
+  درون نوارهای چندپنلهٔ آزمایشگاه، می‌توانید نمودارهای زندهٔ \lr{{MathPlot v2}}،
+  \lr{{Microlab}} و \lr{{GeoGebra}}، حالت خودآزمایی، تغییر زبان فارسی/انگلیسی و
+  گراف پیش‌نیاز قضایا را ببینید.
+  \item \textbf{{پیش‌گفتار و معرفی کامل منابع:}} برای آشنایی با فلسفهٔ طراحی،
+  معرفی آثار مرجع و راهنمای مطالعه، فصل‌های بدون شمارهٔ آغازین این کتاب را ببینید.
 \end{{enumerate}}
 \end{{tcolorbox}}
 \vspace{{0.6cm}}

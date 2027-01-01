@@ -77,7 +77,7 @@
     "code_kernel": ["symbolic_cas", "numerical_experiment", "formal_snippet"],
     "collection": ["chapter_handout", "problem_set", "roadmap", "index_hub"],
     "comparison": ["concept_matrix", "method_tradeoff"],
-    "remark": ["intuition", "historical", "open_commentary"]
+    "remark": ["intuition", "historical", "open_commentary", "preface", "methodology"]
   },
   "subtypes": {
     "foundation": "بنیادهای منطقی و مجموعه‌ای",
@@ -154,7 +154,9 @@
     "method_tradeoff": "مقایسه راهبردها و روش‌ها",
     "intuition": "جستار شهودی",
     "historical": "یادداشت تاریخی",
-    "open_commentary": "حاشیه و یادداشت آزاد"
+    "open_commentary": "حاشیه و یادداشت آزاد",
+    "preface": "پیش‌گفتار و راهنما",
+    "methodology": "منابع و روش‌شناسی"
   },
   "levels": {
     "L1_intro": { "label": "مقدماتی و دبیرستان", "short": "L1" },
