@@ -5,7 +5,7 @@
  *  - Snapshot / Ghost visual comparison overlay
  */
 
-import { evaluateExpression } from './expression-eval.mjs';
+import { evaluateExpression, formatPlainMathText } from './expression-eval.mjs';
 import { getLabState, updateLabState } from './state-store.ts';
 import { showToast } from '../../scripts/toast.ts';
 
@@ -69,7 +69,7 @@ export function mountPoeSoftLock(opts: {
 
   const badge = document.createElement('span');
   badge.className = 'geogebra-poe-badge';
-  badge.textContent = isEn ? 'Step 1 · Predict before experimenting' : 'گام ۱ · پیش از آزمایش پیش‌بینی کنید';
+  badge.textContent = isEn ? 'Quick prediction' : 'پیش‌بینی سریع';
 
   const promptEl = document.createElement('div');
   promptEl.className = 'geogebra-poe-prompt';
@@ -80,27 +80,34 @@ export function mountPoeSoftLock(opts: {
   feedbackEl.className = 'geogebra-poe-feedback';
   feedbackEl.hidden = true;
 
+  const getToggleLabel = (expanded: boolean) => {
+    if (expanded) return isEn ? 'Hide' : 'بستن';
+    if (box.classList.contains('is-skipped')) {
+      return isEn ? 'Show prediction' : 'نمایش پرسش پیش‌بینی';
+    }
+    return isEn ? 'Prompt' : 'پرسش';
+  };
+
   const toggleBtn = document.createElement('button');
   toggleBtn.type = 'button';
   toggleBtn.className = 'geogebra-tool-btn geogebra-poe-toggle';
   toggleBtn.hidden = true;
   toggleBtn.setAttribute('aria-expanded', 'false');
-  toggleBtn.textContent = isEn ? 'Prompt' : 'پرسش';
+  toggleBtn.textContent = getToggleLabel(false);
   toggleBtn.addEventListener('click', () => {
     const expanded = box.classList.toggle('is-expanded');
     toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-    toggleBtn.textContent = expanded ? (isEn ? 'Hide' : 'بستن') : isEn ? 'Prompt' : 'پرسش';
+    toggleBtn.textContent = getToggleLabel(expanded);
   });
 
   const showReveal = (correct?: boolean, skipped?: boolean, emitUnlock = true) => {
     box.classList.add('is-unlocked');
+    box.classList.toggle('is-skipped', Boolean(skipped));
     feedbackEl.hidden = false;
     toggleBtn.hidden = false;
-    feedbackEl.classList.remove('is-correct', 'is-retry');
+    feedbackEl.classList.remove('is-correct', 'is-retry', 'is-hint');
     if (skipped) {
-      feedbackEl.textContent = isEn
-        ? 'Unlocked in review mode.'
-        : 'آزمایشگاه در حالت مرور باز شد.';
+      feedbackEl.textContent = isEn ? 'Prediction hidden' : 'پرسش پیش‌بینی پنهان شد';
     } else if (correct === true) {
       feedbackEl.classList.add('is-correct');
       const note = poe.revealNoteHtml || poe.revealNote || '';
@@ -113,6 +120,7 @@ export function mountPoeSoftLock(opts: {
       const note = poe.revealNoteHtml || poe.revealNote || '';
       feedbackEl.innerHTML = note || (isEn ? 'Prediction recorded.' : 'پیش‌بینی شما ثبت شد.');
     }
+    toggleBtn.textContent = getToggleLabel(box.classList.contains('is-expanded'));
     if (emitUnlock) opts.onUnlock?.();
   };
 
@@ -121,6 +129,13 @@ export function mountPoeSoftLock(opts: {
 
   let selectedChoice = '';
   let numInput: HTMLInputElement | null = null;
+
+  const clearHint = () => {
+    if (feedbackEl.classList.contains('is-hint')) {
+      feedbackEl.hidden = true;
+      feedbackEl.classList.remove('is-hint');
+    }
+  };
 
   if (poe.type === 'choice' && Array.isArray(poe.options) && poe.options.length > 0) {
     const choiceWrap = document.createElement('div');
@@ -133,6 +148,7 @@ export function mountPoeSoftLock(opts: {
       else btn.textContent = opt.label;
       btn.addEventListener('click', () => {
         selectedChoice = opt.value;
+        clearHint();
         for (const el of choiceWrap.querySelectorAll('.geogebra-poe-choice-btn')) {
           el.classList.toggle('is-selected', el === btn);
         }
@@ -148,6 +164,7 @@ export function mountPoeSoftLock(opts: {
     numInput.className = 'geogebra-poe-input';
     numInput.placeholder = isEn ? 'Your prediction (number)...' : 'عدد پیش‌بینی شما…';
     numInput.setAttribute('aria-label', poe.prompt);
+    numInput.addEventListener('input', clearHint);
     form.append(numInput);
   }
 
@@ -157,12 +174,12 @@ export function mountPoeSoftLock(opts: {
   const submitBtn = document.createElement('button');
   submitBtn.type = 'submit';
   submitBtn.className = 'geogebra-poe-submit';
-  submitBtn.textContent = isEn ? 'Submit & Unlock Lab' : 'ثبت پیش‌بینی و باز کردن آزمایشگاه';
+  submitBtn.textContent = isEn ? 'Check prediction' : 'بررسی پیش‌بینی';
 
   const skipBtn = document.createElement('button');
   skipBtn.type = 'button';
   skipBtn.className = 'geogebra-tool-btn';
-  skipBtn.textContent = isEn ? 'Skip (Review)' : 'رد کردن (حالت مرور)';
+  skipBtn.textContent = isEn ? 'Dismiss' : 'بستن';
   skipBtn.addEventListener('click', () => {
     updateLabState(opts.labId, {
       poe: { answer: '', skipped: true, answeredAt: Date.now() },
@@ -176,7 +193,20 @@ export function mountPoeSoftLock(opts: {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const rawAns = numInput ? numInput.value.trim() : selectedChoice.trim();
-    if (!rawAns) return;
+    if (!rawAns) {
+      feedbackEl.hidden = false;
+      feedbackEl.classList.remove('is-correct', 'is-retry');
+      feedbackEl.classList.add('is-hint');
+      feedbackEl.textContent = numInput
+        ? isEn
+          ? 'Enter a number first, or dismiss.'
+          : 'ابتدا عددی وارد کنید یا پرسش را ببندید.'
+        : isEn
+          ? 'Select an option first, or dismiss.'
+          : 'ابتدا یکی از گزینه‌ها را انتخاب کنید یا پرسش را ببندید.';
+      numInput?.focus();
+      return;
+    }
     let isCorrect: boolean | undefined;
     if (poe.expected !== undefined) {
       if (typeof poe.expected === 'number') {
@@ -313,10 +343,11 @@ export function createMissionsPanel(opts: {
             updateLabState(opts.labId, { completedMissions: [spec.id] });
             bumpLabActivityToday(2);
             opts.onMissionComplete?.(spec.id);
+            const plainTitle = formatPlainMathText(spec.title);
             showToast(
               isEn
-                ? `Mission completed: ${spec.title}`
-                : `مأموریت کامل شد: ${spec.title}`,
+                ? `Mission completed: ${plainTitle}`
+                : `مأموریت کامل شد: ${plainTitle}`,
               { variant: 'success', durationMs: 2800 },
             );
           }

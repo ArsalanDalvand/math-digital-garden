@@ -293,7 +293,8 @@ export function mountMathPlot(opts: {
       btn.className = 'mp-drag-handle';
       btn.style.left = `${((pt.cx / width) * 100).toFixed(2)}%`;
       btn.style.top = `${((pt.cy / height) * 100).toFixed(2)}%`;
-      btn.style.setProperty('--mp-handle-color', pt.color);
+      const handleColor = getCurrentTheme() === 'dark' ? adaptColorForDarkTheme(pt.color) : pt.color;
+      btn.style.setProperty('--mp-handle-color', handleColor);
       btn.setAttribute('aria-label', pt.label ? `Drag ${pt.label}` : 'Drag point');
       btn.title = pt.label ? pt.label.replace(/\$/g, '') : 'Drag';
 

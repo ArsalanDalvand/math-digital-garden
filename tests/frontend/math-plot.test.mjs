@@ -102,3 +102,38 @@ test('adaptColorForDarkTheme lifts dark neutral and saturated hex colors for dar
   assert.notEqual(blue, '#1d4ed8');
   assert.match(blue, /^#[0-9a-f]{6}$/i);
 });
+
+test('renderMathPlotSvgString adapts all primitive colors in dark mode and preserves originals in light mode', () => {
+  const cfg = {
+    width: 600,
+    height: 360,
+    bounds: [-2, 2, -2, 2],
+    regions: [{ x1: 0, x2: 1, y1: 0, y2: 1, color: '#1d4ed8', stroke: '#1e293b', strokeWidth: 1.5 }],
+    intervals: [{ from: -1, to: 1, y: 0, color: '#1e293b', strokeWidth: 3 }],
+    plots: [{ xExpr: 't', yExpr: 't', tMin: -1, tMax: 1, color: '#0f766e', fill: '#2563eb' }],
+    segments: [{ x1: 0, y1: 0, x2: 1, y2: 1, color: '#1d4ed8', arrowEnd: true }],
+    points: [{ x: 0.5, y: 0.5, color: '#334155', r: 4, label: 'P' }],
+    labels: [{ x: 0, y: 1, text: 'L', color: '#0f172a' }],
+  };
+
+  const lightSvg = renderMathPlotSvgString(cfg, {}, { theme: 'light', includeLabels: true });
+  assert.ok(lightSvg.includes('#1e293b'));
+  assert.ok(lightSvg.includes('#334155'));
+  assert.ok(lightSvg.includes('#0f766e'));
+  assert.ok(lightSvg.includes('#1d4ed8'));
+  assert.ok(lightSvg.includes('#2563eb'));
+  assert.ok(lightSvg.includes('#0f172a'));
+
+  const darkSvg = renderMathPlotSvgString(cfg, {}, { theme: 'dark', includeLabels: true });
+  assert.ok(!darkSvg.includes('#1e293b'));
+  assert.ok(!darkSvg.includes('#334155'));
+  assert.ok(!darkSvg.includes('#0f766e'));
+  assert.ok(!darkSvg.includes('#1d4ed8'));
+  assert.ok(!darkSvg.includes('#2563eb'));
+  assert.ok(darkSvg.includes('#e2e8f0'));
+
+  const adaptedBlue = adaptColorForDarkTheme('#1d4ed8');
+  const expectedMarkerId = `mp-arr-${adaptedBlue.replace(/[^a-zA-Z0-9]/g, '')}`;
+  assert.ok(darkSvg.includes(`<marker id="${expectedMarkerId}"`));
+  assert.ok(darkSvg.includes(`marker-end="url(#${expectedMarkerId})"`));
+});

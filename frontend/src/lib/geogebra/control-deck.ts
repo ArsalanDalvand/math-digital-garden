@@ -541,6 +541,23 @@ export function createControlDeck(opts: {
     }
   };
 
+  const clearActivePreset = () => {
+    presetIdx = -1;
+    presetChipButtons.forEach((b) => {
+      b.classList.remove('is-active');
+      b.setAttribute('aria-pressed', 'false');
+    });
+    if (presetStatusEl) {
+      presetStatusEl.textContent = isEn
+        ? `${presets.length} scenes`
+        : `${presets.length} صحنهٔ هدایت‌شده`;
+    }
+    if (presetNoteEl) {
+      presetNoteEl.hidden = true;
+      presetNoteEl.textContent = '';
+    }
+  };
+
   if (presets.length > 0) {
     const presetBar = document.createElement('div');
     presetBar.className = opts.inSplitCompact
@@ -674,6 +691,8 @@ export function createControlDeck(opts: {
       });
       if (matchedIdx !== -1) {
         applyPresetAt(matchedIdx, false);
+      } else if (presetIdx !== -1) {
+        clearActivePreset();
       }
     }
   };

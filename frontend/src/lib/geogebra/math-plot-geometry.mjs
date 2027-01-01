@@ -484,6 +484,7 @@ export function renderMathPlotSvgString(config, vars, opts = {}) {
         : { bg: '#ffffff', fg: '#0f172a', grid: 'rgba(15,23,42,0.09)', axis: 'rgba(15,23,42,0.45)', tick: 'rgba(15,23,42,0.68)', hole: '#ffffff', pill: 'rgba(255,255,255,0.9)' };
 
   const geom = computeMathPlotGeometry(config, vars, rawBounds, width, height);
+  const adaptColor = (/** @type {string} */ c) => (theme === 'dark' ? adaptColorForDarkTheme(c) : c);
   const [xmin, xmax, ymin, ymax] = geom.bounds;
   const toX = (/** @type {number} */ x) => ((x - xmin) / (xmax - xmin)) * width;
   const toY = (/** @type {number} */ y) => height - ((y - ymin) / (ymax - ymin)) * height;
@@ -496,7 +497,7 @@ export function renderMathPlotSvgString(config, vars, opts = {}) {
   ];
 
   // Arrow marker defs
-  const arrowColors = new Set(geom.segs.filter((s) => s.arrowEnd).map((s) => s.color));
+  const arrowColors = new Set(geom.segs.filter((s) => s.arrowEnd).map((s) => adaptColor(s.color)));
   if (arrowColors.size > 0) {
     parts.push('<defs>');
     for (const c of arrowColors) {
@@ -553,14 +554,16 @@ export function renderMathPlotSvgString(config, vars, opts = {}) {
   // Regions (behind axes/curves)
   for (const r of geom.regions) {
     const dash = r.dashed ? ' stroke-dasharray="5 4"' : '';
-    const strokeAttr = r.stroke ? ` stroke="${escapeXml(r.stroke)}" stroke-width="${r.strokeWidth}"${dash}` : '';
+    const fillCol = adaptColor(r.color);
+    const strokeCol = r.stroke ? adaptColor(r.stroke) : '';
+    const strokeAttr = strokeCol ? ` stroke="${escapeXml(strokeCol)}" stroke-width="${r.strokeWidth}"${dash}` : '';
     if (r.kind === 'rect') {
       parts.push(
-        `<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${r.w.toFixed(1)}" height="${r.h.toFixed(1)}" fill="${escapeXml(r.color)}" fill-opacity="${r.opacity}"${strokeAttr}/>`,
+        `<rect x="${r.x.toFixed(1)}" y="${r.y.toFixed(1)}" width="${r.w.toFixed(1)}" height="${r.h.toFixed(1)}" fill="${escapeXml(fillCol)}" fill-opacity="${r.opacity}"${strokeAttr}/>`,
       );
     } else {
       parts.push(
-        `<polygon points="${r.points}" fill="${escapeXml(r.color)}" fill-opacity="${r.opacity}"${strokeAttr}/>`,
+        `<polygon points="${r.points}" fill="${escapeXml(fillCol)}" fill-opacity="${r.opacity}"${strokeAttr}/>`,
       );
     }
   }
@@ -595,42 +598,46 @@ export function renderMathPlotSvgString(config, vars, opts = {}) {
 
   // Intervals
   for (const iv of geom.ivs) {
+    const color = adaptColor(iv.color);
     const w = Math.max(0, iv.x2 - iv.x1);
     if (iv.band) {
-      parts.push(`<rect x="${iv.x1.toFixed(1)}" y="0" width="${w.toFixed(1)}" height="${height}" fill="${escapeXml(iv.color)}" fill-opacity="0.11"/>`);
+      parts.push(`<rect x="${iv.x1.toFixed(1)}" y="0" width="${w.toFixed(1)}" height="${height}" fill="${escapeXml(color)}" fill-opacity="0.11"/>`);
     }
-    parts.push(`<line x1="${iv.x1.toFixed(1)}" y1="${iv.y.toFixed(1)}" x2="${iv.x2.toFixed(1)}" y2="${iv.y.toFixed(1)}" stroke="${escapeXml(iv.color)}" stroke-width="${iv.strokeWidth}" stroke-linecap="round"/>`);
+    parts.push(`<line x1="${iv.x1.toFixed(1)}" y1="${iv.y.toFixed(1)}" x2="${iv.x2.toFixed(1)}" y2="${iv.y.toFixed(1)}" stroke="${escapeXml(color)}" stroke-width="${iv.strokeWidth}" stroke-linecap="round"/>`);
     const endR = Math.max(3.8, iv.strokeWidth * 0.88);
-    parts.push(`<circle cx="${iv.x1.toFixed(1)}" cy="${iv.y.toFixed(1)}" r="${endR.toFixed(1)}" fill="${iv.openLeft ? palette.hole : escapeXml(iv.color)}" stroke="${escapeXml(iv.color)}" stroke-width="2"/>`);
-    parts.push(`<circle cx="${iv.x2.toFixed(1)}" cy="${iv.y.toFixed(1)}" r="${endR.toFixed(1)}" fill="${iv.openRight ? palette.hole : escapeXml(iv.color)}" stroke="${escapeXml(iv.color)}" stroke-width="2"/>`);
+    parts.push(`<circle cx="${iv.x1.toFixed(1)}" cy="${iv.y.toFixed(1)}" r="${endR.toFixed(1)}" fill="${iv.openLeft ? palette.hole : escapeXml(color)}" stroke="${escapeXml(color)}" stroke-width="2"/>`);
+    parts.push(`<circle cx="${iv.x2.toFixed(1)}" cy="${iv.y.toFixed(1)}" r="${endR.toFixed(1)}" fill="${iv.openRight ? palette.hole : escapeXml(color)}" stroke="${escapeXml(color)}" stroke-width="2"/>`);
   }
 
   // Curves (cartesian & parametric)
   for (const c of geom.curves) {
+    const color = adaptColor(c.color);
     const dash = c.dashed ? ' stroke-dasharray="6 4"' : '';
-    const fillAttr = c.fill ? ` fill="${escapeXml(c.fill)}" fill-opacity="${c.fillOpacity}"` : ' fill="none"';
+    const fillAttr = c.fill ? ` fill="${escapeXml(adaptColor(c.fill))}" fill-opacity="${c.fillOpacity}"` : ' fill="none"';
     parts.push(
-      `<path d="${c.path}"${fillAttr} stroke="${escapeXml(c.color)}" stroke-width="${c.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"${dash}/>`,
+      `<path d="${c.path}"${fillAttr} stroke="${escapeXml(color)}" stroke-width="${c.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"${dash}/>`,
     );
   }
 
   // Segments
   for (const s of geom.segs) {
+    const color = adaptColor(s.color);
     const dash = s.dashed ? ' stroke-dasharray="6 4"' : '';
-    const marker = s.arrowEnd ? ` marker-end="url(#mp-arr-${s.color.replace(/[^a-zA-Z0-9]/g, '')})"` : '';
+    const marker = s.arrowEnd ? ` marker-end="url(#mp-arr-${color.replace(/[^a-zA-Z0-9]/g, '')})"` : '';
     parts.push(
-      `<line x1="${s.x1.toFixed(1)}" y1="${s.y1.toFixed(1)}" x2="${s.x2.toFixed(1)}" y2="${s.y2.toFixed(1)}" stroke="${escapeXml(s.color)}" stroke-width="${s.strokeWidth}"${dash}${marker}/>`,
+      `<line x1="${s.x1.toFixed(1)}" y1="${s.y1.toFixed(1)}" x2="${s.x2.toFixed(1)}" y2="${s.y2.toFixed(1)}" stroke="${escapeXml(color)}" stroke-width="${s.strokeWidth}"${dash}${marker}/>`,
     );
   }
 
   // Points
   for (const p of geom.pts) {
+    const color = adaptColor(p.color);
     parts.push(
-      `<circle cx="${p.cx.toFixed(1)}" cy="${p.cy.toFixed(1)}" r="${p.r}" fill="${p.hollow ? palette.hole : escapeXml(p.color)}" stroke="${p.hollow ? escapeXml(p.color) : palette.hole}" stroke-width="${p.hollow ? 2.2 : 1.6}"/>`,
+      `<circle cx="${p.cx.toFixed(1)}" cy="${p.cy.toFixed(1)}" r="${p.r}" fill="${p.hollow ? palette.hole : escapeXml(color)}" stroke="${p.hollow ? escapeXml(color) : palette.hole}" stroke-width="${p.hollow ? 2.2 : 1.6}"/>`,
     );
     if (includeLabels && p.label) {
       parts.push(
-        `<text x="${(p.cx + 8).toFixed(1)}" y="${(p.cy - 8).toFixed(1)}" fill="${escapeXml(p.color)}" font-size="12" font-weight="700">${escapeXml(stripTexForSvg(p.label))}</text>`,
+        `<text x="${(p.cx + 8).toFixed(1)}" y="${(p.cy - 8).toFixed(1)}" fill="${escapeXml(color)}" font-size="12" font-weight="700">${escapeXml(stripTexForSvg(p.label))}</text>`,
       );
     }
   }
@@ -641,7 +648,7 @@ export function renderMathPlotSvgString(config, vars, opts = {}) {
       const anchor = lbl.align === 'left' ? 'start' : lbl.align === 'right' ? 'end' : 'middle';
       const baseline = lbl.valign === 'top' ? 'hanging' : lbl.valign === 'bottom' ? 'auto' : 'middle';
       const baseColor = lbl.color || palette.fg;
-      const color = theme === 'dark' ? adaptColorForDarkTheme(baseColor) : baseColor;
+      const color = adaptColor(baseColor);
       const text = stripTexForSvg(lbl.text);
       if (lbl.bg) {
         const w = Math.max(24, text.length * lbl.fontSize * 0.6 + 10);

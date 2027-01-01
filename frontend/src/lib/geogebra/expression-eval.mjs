@@ -394,3 +394,103 @@ export function formatReadoutFormula(template, vars = {}) {
     }
   });
 }
+
+/** @type {Record<string, string>} */
+const SUBSCRIPT_MAP = {
+  0: '₀',
+  1: '₁',
+  2: '₂',
+  3: '₃',
+  4: '₄',
+  5: '₅',
+  6: '₆',
+  7: '₇',
+  8: '₈',
+  9: '₉',
+  a: 'ₐ',
+  i: 'ᵢ',
+  j: 'ⱼ',
+  k: 'ₖ',
+  m: 'ₘ',
+  n: 'ₙ',
+  p: 'ₚ',
+};
+
+/** @type {Record<string, string>} */
+const SUPERSCRIPT_MAP = {
+  0: '⁰',
+  1: '¹',
+  2: '²',
+  3: '³',
+  4: '⁴',
+  5: '⁵',
+  6: '⁶',
+  7: '⁷',
+  8: '⁸',
+  9: '⁹',
+  k: 'ᵏ',
+  n: 'ⁿ',
+  p: 'ᵖ',
+};
+
+/**
+ * Convert simple inline LaTeX strings into readable plain Unicode text (for toasts & aria labels).
+ * @param {string} raw
+ * @returns {string}
+ */
+export function formatPlainMathText(raw) {
+  if (typeof raw !== 'string') return '';
+  const mapChars = (/** @type {string} */ s, /** @type {Record<string, string>} */ table) =>
+    s
+      .split('')
+      .map((ch) => table[ch] ?? ch)
+      .join('');
+
+  let out = raw
+    .replace(/\$/g, '')
+    .replace(/\\(?:left|right|displaystyle|textstyle)(?![a-zA-Z])/g, '')
+    .replace(/\\[;,!]/g, ' ')
+    .replace(/\\mathbb\{R\}/g, 'ℝ')
+    .replace(/\\mathbb\{N\}/g, 'ℕ')
+    .replace(/\\mathbb\{Z\}/g, 'ℤ')
+    .replace(/\\mathbb\{Q\}/g, 'ℚ')
+    .replace(/\\mathbb\{C\}/g, 'ℂ')
+    .replace(/\\ell(?![a-zA-Z])/g, 'ℓ')
+    .replace(/\\(?:varepsilon|epsilon)(?![a-zA-Z])/g, 'ε')
+    .replace(/\\alpha(?![a-zA-Z])/g, 'α')
+    .replace(/\\beta(?![a-zA-Z])/g, 'β')
+    .replace(/\\gamma(?![a-zA-Z])/g, 'γ')
+    .replace(/\\delta(?![a-zA-Z])/g, 'δ')
+    .replace(/\\lambda(?![a-zA-Z])/g, 'λ')
+    .replace(/\\infty(?![a-zA-Z])/g, '∞')
+    .replace(/\\subseteq(?![a-zA-Z])/g, '⊆')
+    .replace(/\\subset(?![a-zA-Z])/g, '⊂')
+    .replace(/\\supseteq(?![a-zA-Z])/g, '⊇')
+    .replace(/\\supset(?![a-zA-Z])/g, '⊃')
+    .replace(/\\notin(?![a-zA-Z])/g, '∉')
+    .replace(/\\in(?![a-zA-Z])/g, '∈')
+    .replace(/\\(?:le|leq)(?![a-zA-Z])/g, '≤')
+    .replace(/\\(?:ge|geq)(?![a-zA-Z])/g, '≥')
+    .replace(/\\neq(?![a-zA-Z])/g, '≠')
+    .replace(/\\(?:to|rightarrow)(?![a-zA-Z])/g, '→')
+    .replace(/\\implies(?![a-zA-Z])/g, '⇒')
+    .replace(/\\cdot(?![a-zA-Z])/g, '·')
+    .replace(/\\times(?![a-zA-Z])/g, '×')
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1/$2')
+    .replace(/\\sqrt\{([^{}]+)\}/g, '√($1)')
+    .replace(/\\sup(?![a-zA-Z])/g, 'sup')
+    .replace(/\\inf(?![a-zA-Z])/g, 'inf')
+    .replace(/\\\|/g, '‖');
+
+  // Convert simple subscripts and superscripts (including nested forms like G_{\alpha_0}) to Unicode glyphs.
+  out = out
+    .replace(/_([0-9aijkmnp])/g, (_, ch) => SUBSCRIPT_MAP[ch] ?? ch)
+    .replace(/_\{([^{}]+)\}/g, (_, g) => mapChars(g, SUBSCRIPT_MAP))
+    .replace(/\^([0-9knp])/g, (_, ch) => SUPERSCRIPT_MAP[ch] ?? ch)
+    .replace(/\^\{([^{}]+)\}/g, (_, g) => mapChars(g, SUPERSCRIPT_MAP))
+    .replace(/[{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return out;
+}

@@ -164,7 +164,6 @@ function shouldDeferAutoLoad(config: ParsedLabConfig): boolean {
   if (config.clickToLoad === true) return true;
   if (config.clickToLoad === false) return false;
   if (config.engine === 'mathplot' || config.engine === 'microlab') return false;
-  if (config.poe) return true;
   const conn = (navigator as unknown as { connection?: { saveData?: boolean } }).connection;
   if (conn?.saveData) return true;
   return Boolean(config.poster && typeof window !== 'undefined' && window.innerWidth < 640);
@@ -859,9 +858,6 @@ function setupFigure(figure: HTMLElement, idxFallback: number): void {
   };
 
   const triggerLoad = async (andRun?: () => void) => {
-    if (poeCtrl.element && !poeCtrl.element.classList.contains('is-unlocked')) {
-      poeCtrl.dismissAsReview();
-    }
     if (andRun && figure.dataset.geogebraLoaded === 'ready' && handle?.isReady()) {
       andRun();
       return;
@@ -1277,6 +1273,10 @@ export function initGeoGebraLabs(flags?: { web3d?: boolean; webSimple?: boolean 
         : parseParamSetString(detail?.set || '');
 
       void rec.applyExternalParams(parsed, true);
+      const rect = rec.figure.getBoundingClientRect();
+      if (rect.bottom < 120 || rect.top > window.innerHeight - 80) {
+        rec.figure.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
     });
   }
 
