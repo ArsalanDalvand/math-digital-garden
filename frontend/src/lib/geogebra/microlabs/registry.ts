@@ -1,7 +1,7 @@
 /**
  * Lazy-loaded Microlab runtime dispatcher implementing the shared LabHandle interface.
  * Zero extra npm dependencies; pure TypeScript + SVG with direct mouse/touch interaction
- * on all 4 bespoke discrete/combinatorial widgets (`venn`, `cantor`, `tromino`, `cantor-zigzag`).
+ * on all 5 bespoke discrete/analysis widgets (`venn`, `cantor`, `tromino`, `cantor-zigzag`, `compactness`).
  */
 
 import type { LabControlSpec } from '../control-deck.ts';
@@ -108,6 +108,27 @@ export function mountMicrolab(opts: {
         extra.selectedKey = extra.selectedKey === key ? '' : key;
         render();
       }
+      return;
+    }
+
+    const bisectTrack = target.closest('[data-bisect-track]');
+    if (bisectTrack && widget === 'compactness') {
+      const svgEl = wrapper.querySelector('svg');
+      if (svgEl) {
+        const rect = svgEl.getBoundingClientRect();
+        if (rect.width > 0) {
+          const svgX = ((ev.clientX - rect.left) / rect.width) * width;
+          const bx0 = Number(bisectTrack.getAttribute('data-bx0') || 76);
+          const bx1 = Number(bisectTrack.getAttribute('data-bx1') || 708);
+          if (bx1 > bx0) {
+            const rawP = (svgX - bx0) / (bx1 - bx0);
+            const snapped = Math.round(rawP * 100) / 100;
+            vars.p = Math.max(0.06, Math.min(0.94, snapped));
+            render();
+            opts.onStateChange(deriveMicrolabState(widget, vars, extra));
+          }
+        }
+      }
     }
   };
 
@@ -169,6 +190,18 @@ export function mountMicrolab(opts: {
       }
       if (widget === 'cantor') discrete.add('n');
       if (widget === 'venn') discrete.add('mode');
+      if (widget === 'compactness') {
+        discrete.add('mode');
+        discrete.add('m');
+        discrete.add('coverZero');
+        discrete.add('k');
+        discrete.add('showCover');
+      }
+
+      const stepByVar = new Map<string, number>();
+      for (const ctrl of opts.config.controls ?? []) {
+        if (typeof ctrl.step === 'number' && ctrl.step > 0) stepByVar.set(ctrl.name, ctrl.step);
+      }
 
       const entries: Array<[string, number, number]> = [];
       for (const [k, v] of Object.entries(values)) {
@@ -198,7 +231,9 @@ export function mountMicrolab(opts: {
           }
           const t = Math.min(1, (now - start) / durationMs);
           for (const [k, from, to] of entries) {
-            vars[k] = Math.round(from + (to - from) * t);
+            const ctrlStep = stepByVar.get(k);
+            const raw = from + (to - from) * t;
+            vars[k] = ctrlStep !== undefined && ctrlStep < 1 ? Number(raw.toFixed(4)) : Math.round(raw);
           }
           render();
           opts.onStateChange(deriveMicrolabState(widget, vars, extra));

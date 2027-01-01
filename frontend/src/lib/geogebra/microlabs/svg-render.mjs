@@ -4,6 +4,7 @@
  *   - `cantor`        (Cantor ternary set stages E_0..E_5 + ternary tooltip + measure bar)
  *   - `tromino`       (Recursive 2^n x 2^n L-tromino tiling around ANY clickable hole)
  *   - `cantor-zigzag` (Cantor diagonal Q+ bijection + duplicate rays + Hilbert's Hotel mode)
+ *   - `compactness`   (Open cover staircase + auto-zoom near 0 + dynamic bisection proof on [0, 1])
  *
  * Zero DOM dependencies — called identically by live browser registry & headless Chromium poster generator.
  */
@@ -12,6 +13,8 @@ import {
   buildCantorStages,
   buildCantorZigzag,
   cantorStageStats,
+  computeBisectionProof,
+  computeOpenCoverState,
   defaultTrominoHole,
   evalVennMembership,
   solveTromino,
@@ -575,6 +578,438 @@ export function renderCantorZigzagSvg(vars, opts = {}) {
 }
 
 /**
+ * 5. Interactive Compactness & Heine–Borel Proof Lab (`compactness`)
+ *    - Mode 1: Open cover U = {(1/n, 1) : n >= 2} staircase, auto-zoom magnifier near 0, and optional G_0 around 0
+ *    - Mode 2: Dynamic nested bisection I_0 ⊃ ... ⊃ I_k toward clickable p ∈ [0, 1] with adjustable radius r
+ * @param {Record<string, number>} vars
+ * @param {{ width?: number, height?: number, theme?: 'light'|'dark'|'sepia', lang?: 'fa'|'en' }} [opts]
+ */
+export function renderCompactnessSvg(vars, opts = {}) {
+  const W = opts.width || 800;
+  const H = opts.height || 480;
+  const theme = opts.theme || 'light';
+  const isEn = opts.lang === 'en';
+  const p = getPalette(theme);
+  const mode = Math.round(vars.mode ?? 1) === 2 ? 2 : 1;
+
+  const isDark = theme === 'dark';
+  const trackColor = isDark ? '#cbd5e1' : '#334155';
+  const emerald = isDark ? '#34d399' : '#059669';
+  const emeraldSoft = isDark ? '#10b981' : '#047857';
+  const red = isDark ? '#f87171' : '#dc2626';
+  const redText = isDark ? '#fca5a5' : '#b91c1c';
+  const blue = isDark ? '#60a5fa' : '#2563eb';
+  const violet = isDark ? '#a78bfa' : '#7c3aed';
+  const violetText = isDark ? '#c4b5fd' : '#6d28d9';
+  const teal = isDark ? '#2dd4bf' : '#0d9488';
+
+  const subDigit = (/** @type {number} */ num) =>
+    String(num).replace(/[0-9]/g, (d) => '₀₁₂₃₄₅₆₇₈₉'[Number(d)]);
+
+  /** @type {string[]} */
+  const parts = [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Vazirmatn, ui-sans-serif, system-ui, sans-serif">`,
+    `<rect width="${W}" height="${H}" fill="${p.bg}"/>`,
+  ];
+
+  if (mode === 1) {
+    const cover = computeOpenCoverState(vars.m ?? 3, vars.coverZero ?? 0);
+    const { m, N, r0, leftEdge, coverZero, covered, witness, viewMax, staircaseIndices } = cover;
+    const x0 = 78;
+    const x1 = W - 58;
+    const span = x1 - x0;
+    const toX = (/** @type {number} */ t) => x0 + t * span;
+
+    // Header title (separate LTR/RTL elements to avoid Chromium SVG bracket mirroring)
+    const rangeStr = m > 1 ? `G₂ … G${subDigit(N)}` : 'G₂';
+    if (isEn) {
+      const extraTitle = coverZero ? ' + G₀ around 0' : '';
+      parts.push(
+        `<text x="36" y="27" fill="${p.fg}" font-size="14" font-weight="700">Open cover U = {(1/n, 1) : n ≥ 2} — m = ${m} set${m === 1 ? '' : 's'} (${rangeStr})${esc(extraTitle)}</text>`,
+      );
+    } else {
+      const extraFa = coverZero ? ' با افزودن همسایگی صفر' : '';
+      parts.push(
+        `<text x="36" y="27" text-anchor="start" direction="ltr" fill="${p.fg}" font-size="13.2" font-weight="700">U = {(1/n, 1) : n ≥ 2}   (${rangeStr}${coverZero ? ' + G₀' : ''})</text>`,
+        `<text x="${W - 36}" y="27" text-anchor="start" direction="rtl" fill="${p.fg}" font-size="13.5" font-weight="700">پوشش باز با دقیقاً ${m} مجموعه${extraFa}</text>`,
+      );
+    }
+
+    // Optional G_0 = (-r0, r0) band around 0 on main track
+    if (coverZero === 1) {
+      const g0Left = x0 - 12;
+      const g0Right = toX(r0);
+      parts.push(
+        `<rect x="${g0Left}" y="46" width="${(g0Right - g0Left).toFixed(1)}" height="188" rx="6" fill="${violet}" fill-opacity="${isDark ? '0.20' : '0.12'}" stroke="${violet}" stroke-width="1.5" stroke-dasharray="5 3"/>`,
+        `<rect x="${g0Left}" y="34" width="126" height="19" rx="5" fill="${p.bg}" stroke="${violet}" stroke-opacity="0.55" stroke-width="1"/>`,
+        `<text x="${g0Left + 63}" y="47" text-anchor="middle" direction="ltr" unicode-bidi="isolate" fill="${violetText}" font-size="10.8" font-weight="700">G₀ = (−${r0.toFixed(2)}, ${r0.toFixed(2)})</text>`,
+      );
+    }
+
+    // Staircase of individual open cover sets G_n = (1/n, 1)
+    const count = staircaseIndices.length;
+    const topY = 66;
+    const botY = 160;
+    const rowStep = count <= 1 ? 0 : Math.min(20, (botY - topY) / (count - 1));
+    staircaseIndices.forEach((nVal, idx) => {
+      const ry = count === 1 ? 112 : topY + idx * rowStep;
+      if (nVal === null) {
+        parts.push(
+          `<text x="48" y="${(ry + 4).toFixed(1)}" text-anchor="end" fill="${p.muted}" font-size="13" font-weight="700">⋮</text>`,
+          `<line x1="${x0 + 48}" y1="${ry.toFixed(1)}" x2="${x1 - 48}" y2="${ry.toFixed(1)}" stroke="${p.muted}" stroke-width="1.5" stroke-dasharray="2 8" opacity="0.45"/>`,
+        );
+        return;
+      }
+      const lx = toX(1 / nVal);
+      const isLast = nVal === N;
+      const barCol = isLast ? emerald : emeraldSoft;
+      const barOp = isLast ? '1' : isDark ? '0.58' : '0.50';
+      parts.push(
+        `<text x="52" y="${(ry + 4).toFixed(1)}" text-anchor="end" fill="${isLast ? emerald : p.muted}" font-size="11.5" font-weight="${isLast ? '700' : '500'}">G${subDigit(nVal)}</text>`,
+        `<line x1="${lx.toFixed(1)}" y1="${ry.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${ry.toFixed(1)}" stroke="${barCol}" stroke-width="${isLast ? '4.5' : '3'}" stroke-opacity="${barOp}"/>`,
+        `<circle cx="${lx.toFixed(1)}" cy="${ry.toFixed(1)}" r="3.4" fill="${p.bg}" stroke="${barCol}" stroke-width="1.8" stroke-opacity="${barOp}"/>`,
+        `<circle cx="${x1.toFixed(1)}" cy="${ry.toFixed(1)}" r="3.4" fill="${p.bg}" stroke="${barCol}" stroke-width="1.8" stroke-opacity="${barOp}"/>`,
+      );
+      if (isLast || count <= 3) {
+        const lblText = `(1/${nVal}, 1)`;
+        parts.push(
+          `<text x="${(x1 - 10).toFixed(1)}" y="${(ry - 5).toFixed(1)}" text-anchor="end" fill="${isLast ? emerald : p.muted}" font-size="10.2" font-weight="600">${lblText}</text>`,
+        );
+      }
+    });
+
+    // Union bar ⋃_{n=2}^N G_n = (1/N, 1)
+    const uX = toX(leftEdge);
+    parts.push(
+      `<line x1="${uX.toFixed(1)}" y1="192" x2="${x1.toFixed(1)}" y2="192" stroke="${emerald}" stroke-width="6.5" stroke-linecap="round"/>`,
+      `<circle cx="${uX.toFixed(1)}" cy="192" r="4.8" fill="${p.bg}" stroke="${emerald}" stroke-width="2.2"/>`,
+      `<circle cx="${x1.toFixed(1)}" cy="192" r="4.8" fill="${p.bg}" stroke="${emerald}" stroke-width="2.2"/>`,
+      `<rect x="${x1 - 160}" y="170" width="152" height="17" rx="4" fill="${p.bg}" fill-opacity="0.9"/>`,
+      `<text x="${x1 - 10}" y="182" text-anchor="end" fill="${emerald}" font-size="11.5" font-weight="700">⋃ = (1/${N}, 1)</text>`,
+      `<text x="52" y="196" text-anchor="end" fill="${emerald}" font-size="11.5" font-weight="700">${isEn ? 'Union' : 'اجتماع'}</text>`,
+    );
+
+    // Base interval (0, 1) or [0, 1)
+    parts.push(
+      `<text x="52" y="226" text-anchor="end" direction="ltr" unicode-bidi="isolate" fill="${p.fg}" font-size="11.5" font-weight="700">${coverZero ? '[0, 1)' : '(0, 1)'}</text>`,
+      `<line x1="${x0}" y1="222" x2="${x1}" y2="222" stroke="${trackColor}" stroke-width="4.5" stroke-linecap="round"/>`,
+    );
+    if (!covered) {
+      const gx1 = toX(cover.gapLeft);
+      const gx2 = toX(cover.gapRight);
+      const wx = toX(witness);
+      parts.push(
+        `<line x1="${gx1.toFixed(1)}" y1="222" x2="${gx2.toFixed(1)}" y2="222" stroke="${red}" stroke-width="6.5" stroke-linecap="butt"/>`,
+        `<circle cx="${wx.toFixed(1)}" cy="222" r="5" fill="${red}" stroke="${p.bg}" stroke-width="1.6"/>`,
+      );
+    } else {
+      const ox1 = toX(cover.overlapLeft);
+      const ox2 = toX(cover.overlapRight);
+      parts.push(
+        `<line x1="${ox1.toFixed(1)}" y1="222" x2="${ox2.toFixed(1)}" y2="222" stroke="${teal}" stroke-width="7.5"/>`,
+      );
+    }
+    // Endpoints at 0 and 1
+    parts.push(
+      `<circle cx="${x0}" cy="222" r="5.2" fill="${coverZero ? violet : p.bg}" stroke="${coverZero ? violet : trackColor}" stroke-width="2.2"/>`,
+      `<circle cx="${x1}" cy="222" r="5.2" fill="${p.bg}" stroke="${trackColor}" stroke-width="2.2"/>`,
+    );
+
+    // Main ruler ticks
+    for (const [val, lbl] of [
+      [0, '0'],
+      [0.25, '1/4'],
+      [0.5, '1/2'],
+      [0.75, '3/4'],
+      [1, '1'],
+    ]) {
+      const tx = toX(Number(val));
+      parts.push(
+        `<line x1="${tx.toFixed(1)}" y1="230" x2="${tx.toFixed(1)}" y2="236" stroke="${p.muted}" stroke-width="1.4"/>`,
+        `<text x="${tx.toFixed(1)}" y="248" text-anchor="middle" fill="${p.muted}" font-size="11">${lbl}</text>`,
+      );
+    }
+
+    // Divider
+    parts.push(
+      `<line x1="34" y1="259" x2="${W - 34}" y2="259" stroke="${p.border}" stroke-width="1.5" stroke-dasharray="5 4"/>`,
+    );
+
+    // Auto-Zoom Magnifier Card
+    const cardX = 34;
+    const cardY = 269;
+    const cardW = W - 68;
+    const cardH = 197;
+    const zx0 = 84;
+    const zx1 = W - 84;
+    const zSpan = zx1 - zx0;
+    const toZX = (/** @type {number} */ t) => zx0 + (Math.min(viewMax, Math.max(0, t)) / viewMax) * zSpan;
+    const zoomFactor = (1 / viewMax).toFixed(1);
+
+    parts.push(
+      `<rect x="${cardX}" y="${cardY}" width="${cardW}" height="${cardH}" rx="14" fill="${p.panel}" stroke="${p.border}" stroke-width="1.6"/>`,
+      isEn
+        ? `<text x="${cardX + 18}" y="${cardY + 25}" fill="${p.fg}" font-size="12.5" font-weight="700">Auto-zoom near 0: [0, ${viewMax.toFixed(3)}] (×${zoomFactor})</text>`
+        : `<text x="${cardX + 18}" y="${cardY + 25}" text-anchor="start" direction="ltr" fill="${p.muted}" font-size="12" font-weight="700">[0, ${viewMax.toFixed(3)}]  (×${zoomFactor})</text><text x="${cardX + cardW - 18}" y="${cardY + 25}" text-anchor="start" direction="rtl" fill="${p.fg}" font-size="12.5" font-weight="700">بزرگ‌نمایی نزدیک صفر</text>`,
+    );
+
+    const zTop = 324;
+    const zAxisY = 378;
+    const zLeftEdgeX = toZX(leftEdge);
+    const zR0X = toZX(r0);
+
+    if (coverZero === 0) {
+      const zWitX = toZX(witness);
+      const pillCx = Math.max(zx0 + 48, Math.min(zx1 - 48, zWitX));
+      parts.push(
+        `<rect x="${zx0}" y="${zTop}" width="${Math.max(4, zLeftEdgeX - zx0).toFixed(1)}" height="${zAxisY - zTop}" fill="${red}" fill-opacity="${isDark ? '0.20' : '0.13'}" stroke="${red}" stroke-width="1.5" stroke-dasharray="4 3"/>`,
+        `<rect x="${zLeftEdgeX.toFixed(1)}" y="${zTop + 18}" width="${Math.max(0, zx1 - zLeftEdgeX).toFixed(1)}" height="${zAxisY - (zTop + 18)}" fill="${emerald}" fill-opacity="${isDark ? '0.18' : '0.12'}"/>`,
+        `<line x1="${zx0}" y1="${zAxisY}" x2="${zx1}" y2="${zAxisY}" stroke="${trackColor}" stroke-width="3.5"/>`,
+        `<line x1="${zx0}" y1="${zAxisY}" x2="${zLeftEdgeX.toFixed(1)}" y2="${zAxisY}" stroke="${red}" stroke-width="6.5"/>`,
+        `<line x1="${zLeftEdgeX.toFixed(1)}" y1="${zAxisY}" x2="${zx1}" y2="${zAxisY}" stroke="${emerald}" stroke-width="6.5"/>`,
+        // Witness vertical drop line + dot + pill
+        `<line x1="${zWitX.toFixed(1)}" y1="${zTop - 2}" x2="${zWitX.toFixed(1)}" y2="${zAxisY}" stroke="${red}" stroke-width="2" stroke-dasharray="4 3"/>`,
+        `<circle cx="${zWitX.toFixed(1)}" cy="${zAxisY}" r="6.5" fill="${red}" stroke="${p.panel}" stroke-width="2"/>`,
+        `<rect x="${(pillCx - 46).toFixed(1)}" y="${zTop - 22}" width="92" height="20" rx="5" fill="${p.bg}" stroke="${red}" stroke-opacity="0.6" stroke-width="1"/>`,
+        `<text x="${pillCx.toFixed(1)}" y="${zTop - 8}" text-anchor="middle" fill="${redText}" font-size="11.5" font-weight="700">P = 1/${2 * N}</text>`,
+        // Endpoints at 0 and 1/N
+        `<circle cx="${zx0}" cy="${zAxisY}" r="5.5" fill="${p.panel}" stroke="${trackColor}" stroke-width="2.2"/>`,
+        `<circle cx="${zLeftEdgeX.toFixed(1)}" cy="${zAxisY}" r="5.5" fill="${red}" stroke="${p.panel}" stroke-width="1.8"/>`,
+        // Covered region label
+        `<text x="${((zLeftEdgeX + zx1) / 2).toFixed(1)}" y="${zTop + 42}" text-anchor="middle" fill="${emerald}" font-size="12.5" font-weight="700">G${subDigit(N)} = (1/${N}, 1)</text>`,
+      );
+    } else if (!covered) {
+      const zWitX = toZX(witness);
+      parts.push(
+        `<rect x="${zx0}" y="${zTop}" width="${Math.max(0, zR0X - zx0).toFixed(1)}" height="${zAxisY - zTop}" fill="${violet}" fill-opacity="${isDark ? '0.22' : '0.14'}" stroke="${violet}" stroke-width="1.4" stroke-dasharray="4 3"/>`,
+        `<rect x="${zR0X.toFixed(1)}" y="${zTop}" width="${Math.max(4, zLeftEdgeX - zR0X).toFixed(1)}" height="${zAxisY - zTop}" fill="${red}" fill-opacity="${isDark ? '0.24' : '0.16'}" stroke="${red}" stroke-width="1.5" stroke-dasharray="4 3"/>`,
+        `<rect x="${zLeftEdgeX.toFixed(1)}" y="${zTop + 14}" width="${Math.max(0, zx1 - zLeftEdgeX).toFixed(1)}" height="${zAxisY - (zTop + 14)}" fill="${emerald}" fill-opacity="${isDark ? '0.20' : '0.12'}"/>`,
+        `<line x1="${zx0}" y1="${zAxisY}" x2="${zR0X.toFixed(1)}" y2="${zAxisY}" stroke="${violet}" stroke-width="6.5"/>`,
+        `<line x1="${zR0X.toFixed(1)}" y1="${zAxisY}" x2="${zLeftEdgeX.toFixed(1)}" y2="${zAxisY}" stroke="${red}" stroke-width="6.5"/>`,
+        `<line x1="${zLeftEdgeX.toFixed(1)}" y1="${zAxisY}" x2="${zx1}" y2="${zAxisY}" stroke="${emerald}" stroke-width="6.5"/>`,
+        `<circle cx="${zx0}" cy="${zAxisY}" r="5.5" fill="${violet}" stroke="${p.panel}" stroke-width="1.6"/>`,
+        `<circle cx="${zR0X.toFixed(1)}" cy="${zAxisY}" r="5" fill="${red}" stroke="${p.panel}" stroke-width="1.5"/>`,
+        `<circle cx="${zLeftEdgeX.toFixed(1)}" cy="${zAxisY}" r="5" fill="${red}" stroke="${p.panel}" stroke-width="1.5"/>`,
+        `<circle cx="${zWitX.toFixed(1)}" cy="${zAxisY}" r="6" fill="${red}" stroke="${p.panel}" stroke-width="1.8"/>`,
+        `<text x="${((zx0 + zR0X) / 2).toFixed(1)}" y="${zTop + 26}" text-anchor="middle" fill="${violetText}" font-size="11.5" font-weight="700">G₀</text>`,
+        `<text x="${zWitX.toFixed(1)}" y="${zTop - 6}" text-anchor="middle" fill="${redText}" font-size="11" font-weight="700">P ≈ ${witness.toFixed(3)}</text>`,
+        `<text x="${Math.min(zx1 - 56, (zLeftEdgeX + zx1) / 2).toFixed(1)}" y="${zTop + 38}" text-anchor="middle" fill="${emerald}" font-size="12" font-weight="700">G${subDigit(N)}</text>`,
+      );
+    } else {
+      const ovX1 = toZX(leftEdge);
+      const ovX2 = toZX(r0);
+      const ovMid = (ovX1 + ovX2) / 2;
+      parts.push(
+        `<rect x="${zx0}" y="${zTop}" width="${Math.max(0, ovX2 - zx0).toFixed(1)}" height="${zAxisY - zTop}" fill="${violet}" fill-opacity="${isDark ? '0.20' : '0.13'}" stroke="${violet}" stroke-width="1.4" stroke-dasharray="4 3"/>`,
+        `<rect x="${ovX1.toFixed(1)}" y="${zTop + 12}" width="${Math.max(0, zx1 - ovX1).toFixed(1)}" height="${zAxisY - (zTop + 12)}" fill="${emerald}" fill-opacity="${isDark ? '0.18' : '0.11'}" stroke="${emerald}" stroke-width="1.4" stroke-dasharray="4 3"/>`,
+        `<rect x="${ovX1.toFixed(1)}" y="${zTop}" width="${Math.max(4, ovX2 - ovX1).toFixed(1)}" height="${zAxisY - zTop}" fill="${teal}" fill-opacity="0.34"/>`,
+        `<line x1="${zx0}" y1="${zAxisY}" x2="${ovX1.toFixed(1)}" y2="${zAxisY}" stroke="${violet}" stroke-width="6.5"/>`,
+        `<line x1="${ovX1.toFixed(1)}" y1="${zAxisY}" x2="${ovX2.toFixed(1)}" y2="${zAxisY}" stroke="${teal}" stroke-width="7.5"/>`,
+        `<line x1="${ovX2.toFixed(1)}" y1="${zAxisY}" x2="${zx1}" y2="${zAxisY}" stroke="${emerald}" stroke-width="6.5"/>`,
+        `<circle cx="${zx0}" cy="${zAxisY}" r="5.5" fill="${violet}" stroke="${p.panel}" stroke-width="1.6"/>`,
+        `<circle cx="${ovX1.toFixed(1)}" cy="${zAxisY}" r="5" fill="${p.panel}" stroke="${emerald}" stroke-width="2.2"/>`,
+        `<circle cx="${ovX2.toFixed(1)}" cy="${zAxisY}" r="5" fill="${p.panel}" stroke="${violet}" stroke-width="2.2"/>`,
+        `<rect x="${(Math.max(zx0 + 48, Math.min(zx1 - 48, ovMid)) - 48).toFixed(1)}" y="${zTop - 22}" width="96" height="19" rx="5" fill="${p.bg}" stroke="${teal}" stroke-opacity="0.7" stroke-width="1"/>`,
+        `<text x="${Math.max(zx0 + 48, Math.min(zx1 - 48, ovMid)).toFixed(1)}" y="${zTop - 8}" text-anchor="middle" fill="${teal}" font-size="11" font-weight="700">G₀ ∩ G${subDigit(N)} ≠ ∅</text>`,
+        `<text x="${((zx0 + ovX1) / 2).toFixed(1)}" y="${zTop + 34}" text-anchor="middle" fill="${violetText}" font-size="11.5" font-weight="700">G₀</text>`,
+        `<text x="${((ovX2 + zx1) / 2).toFixed(1)}" y="${zTop + 38}" text-anchor="middle" fill="${emerald}" font-size="12" font-weight="700">G${subDigit(N)}</text>`,
+      );
+    }
+
+    // Zoom axis tick labels (stagger when 1/N and r0 sit close)
+    const closeTicks = coverZero === 1 && Math.abs(zLeftEdgeX - zR0X) < 58;
+    parts.push(
+      `<text x="${zx0}" y="399" text-anchor="middle" fill="${p.muted}" font-size="11">0</text>`,
+      `<text x="${zx1}" y="399" text-anchor="middle" fill="${p.muted}" font-size="11">${viewMax.toFixed(3)}</text>`,
+      `<text x="${zLeftEdgeX.toFixed(1)}" y="399" text-anchor="middle" fill="${covered ? emerald : redText}" font-size="11" font-weight="700">1/${N}</text>`,
+    );
+    if (coverZero === 1) {
+      parts.push(
+        `<text x="${zR0X.toFixed(1)}" y="${closeTicks ? '413' : '399'}" text-anchor="middle" fill="${violetText}" font-size="10.8" font-weight="700">${r0.toFixed(2)}</text>`,
+      );
+    }
+
+    // Bottom status caption inside zoom card (strictly separated LTR math & RTL Persian)
+    if (coverZero === 0) {
+      parts.push(
+        isEn
+          ? `<text x="${W / 2}" y="445" text-anchor="middle" fill="${redText}" font-size="12.2" font-weight="700">Uncovered gap (0, 1/${N}] stays non-empty for every finite m — P = 1/${2 * N} escapes</text>`
+          : `<text x="${W / 2}" y="434" text-anchor="middle" direction="ltr" fill="${redText}" font-size="12.2" font-weight="700">(0, 1/${N}] ≠ ∅   ·   P = 1/${2 * N} ∉ (1/${N}, 1)</text><text x="${W / 2}" y="454" text-anchor="middle" direction="rtl" fill="${redText}" font-size="11.8" font-weight="700">این شکاف قرمز به ازای هر شمار متناهی از مجموعه‌ها ناتهی می‌ماند</text>`,
+      );
+    } else if (!covered) {
+      parts.push(
+        isEn
+          ? `<text x="${W / 2}" y="445" text-anchor="middle" fill="${redText}" font-size="12.2" font-weight="700">Remaining gap [${r0.toFixed(2)}, 1/${N}] between G₀ and G${subDigit(N)} — raise m to ≥ 8</text>`
+          : `<text x="${W / 2}" y="434" text-anchor="middle" direction="ltr" fill="${redText}" font-size="12.2" font-weight="700">[${r0.toFixed(2)}, 1/${N}]   ·   P ≈ ${witness.toFixed(3)}</text><text x="${W / 2}" y="454" text-anchor="middle" direction="rtl" fill="${redText}" font-size="11.8" font-weight="700">هنوز شکافی میان دو پوشش باقی است — تعداد مجموعه‌ها را به ۸ یا بیشتر برسانید</text>`,
+      );
+    } else {
+      parts.push(
+        isEn
+          ? `<text x="${W / 2}" y="445" text-anchor="middle" fill="${teal}" font-size="12.2" font-weight="700">Overlap (1/${N}, ${r0.toFixed(2)}): just TWO sets {G₀, G${subDigit(N)}} cover all of [0, 1) ✓</text>`
+          : `<text x="${W / 2}" y="434" text-anchor="middle" direction="ltr" fill="${teal}" font-size="12.2" font-weight="700">G₀ ∩ G${subDigit(N)} = (1/${N}, ${r0.toFixed(2)})   ·   [0, 1) ⊆ G₀ ∪ G${subDigit(N)}</text><text x="${W / 2}" y="454" text-anchor="middle" direction="rtl" fill="${teal}" font-size="11.8" font-weight="700">تنها همین دو مجموعه کل بازهٔ نیمه‌باز را می‌پوشانند ✓</text>`,
+      );
+    }
+  } else {
+    // MODE 2: Dynamic Nested Bisection Proof on [0, 1] (Rudin Theorems 2.38 & 2.40)
+    const showCover = vars.showCover === undefined ? 1 : vars.showCover ? 1 : 0;
+    const bis = computeBisectionProof(vars.k ?? 3, vars.p ?? 0.33, vars.r ?? 0.08);
+    const { k, r, steps, lenK, denomK, trapped, kGuar } = bis;
+    const pt = bis.p;
+    const isContradiction = showCover === 1 && trapped;
+
+    // 4-step proof-order ribbon
+    const ribbonItems = isEn
+      ? [
+          { label: '① I₀ ⊃ … ⊃ Iₖ', active: true, col: blue },
+          { label: '② p ∈ ⋂ Iₖ (2.38)', active: k >= 1, col: blue },
+          { label: '③ Gₐ₀ ∋ p', active: showCover === 1, col: violet },
+          { label: '④ Iₖ ⊆ Gₐ₀ ✓', active: isContradiction, col: emerald },
+        ]
+      : [
+          { label: '① I₀ ⊃ … ⊃ Iₖ', active: true, col: blue },
+          { label: '② p ∈ ⋂ Iₖ (2.38)', active: k >= 1, col: blue },
+          { label: '③ Gₐ₀ ∋ p', active: showCover === 1, col: violet },
+          { label: '④ Iₖ ⊆ Gₐ₀ ✓', active: isContradiction, col: emerald },
+        ];
+    const rbGap = 10;
+    const rbW = (W - 64 - 3 * rbGap) / 4;
+    ribbonItems.forEach((item, idx) => {
+      const slot = isEn ? idx : 3 - idx;
+      const rx = 32 + slot * (rbW + rbGap);
+      parts.push(
+        `<rect x="${rx.toFixed(1)}" y="14" width="${rbW.toFixed(1)}" height="28" rx="8" fill="${item.active ? item.col : p.panel}" fill-opacity="${item.active ? (isDark ? '0.22' : '0.13') : '1'}" stroke="${item.active ? item.col : p.border}" stroke-width="${item.active ? '1.6' : '1'}"/>`,
+        `<text x="${(rx + rbW / 2).toFixed(1)}" y="32" text-anchor="middle" direction="ltr" unicode-bidi="isolate" fill="${item.active ? item.col : p.muted}" font-size="11.4" font-weight="700">${esc(item.label)}</text>`,
+      );
+    });
+
+    const bx0 = 76;
+    const bx1 = 708;
+    const bSpan = bx1 - bx0;
+    const toBX = (/** @type {number} */ t) => bx0 + t * bSpan;
+    const axisY = 392;
+
+    // Clickable interactive region to relocate p
+    parts.push(
+      `<rect x="${bx0}" y="54" width="${bSpan}" height="354" fill="transparent" data-bisect-track="1" data-bx0="${bx0}" data-bx1="${bx1}" style="cursor:crosshair"/>`,
+    );
+
+    // Optional open neighborhood band (p - r, p + r) ⊆ G_{α₀}
+    if (showCover === 1) {
+      const nL = Math.max(0, pt - r);
+      const nR = Math.min(1, pt + r);
+      const nx1 = toBX(nL);
+      const nx2 = toBX(nR);
+      const pillCx = Math.max(152, Math.min(632, (nx1 + nx2) / 2));
+      parts.push(
+        `<rect x="${nx1.toFixed(1)}" y="68" width="${Math.max(4, nx2 - nx1).toFixed(1)}" height="${axisY - 68}" fill="${isContradiction ? emerald : violet}" fill-opacity="${isDark ? '0.18' : '0.12'}" stroke="${isContradiction ? emerald : violet}" stroke-width="1.6" stroke-dasharray="5 3" pointer-events="none"/>`,
+        `<rect x="${(pillCx - 92).toFixed(1)}" y="49" width="184" height="19" rx="5" fill="${p.bg}" stroke="${isContradiction ? emerald : violet}" stroke-opacity="0.65" stroke-width="1" pointer-events="none"/>`,
+        `<text x="${pillCx.toFixed(1)}" y="62" text-anchor="middle" direction="ltr" unicode-bidi="isolate" fill="${isContradiction ? emerald : violetText}" font-size="11" font-weight="700" pointer-events="none">(p−r, p+r) ⊆ Gₐ₀  (r=${r.toFixed(2)})</text>`,
+      );
+    }
+
+    // Vertical guide line at p
+    const px = toBX(pt);
+    parts.push(
+      `<line x1="${px.toFixed(1)}" y1="74" x2="${px.toFixed(1)}" y2="${axisY}" stroke="${violet}" stroke-width="1.8" stroke-dasharray="4 3" pointer-events="none"/>`,
+    );
+
+    // Nested bisection rows I_0 .. I_k
+    for (const st of steps) {
+      const ry = 88 + st.j * 43;
+      const isFinal = st.j === k;
+      const barCol =
+        st.j === 0 ? trackColor : isFinal && isContradiction ? emerald : blue;
+      const sx1 = toBX(st.a);
+      const sx2 = toBX(st.b);
+      const lenLbl = st.denom === 1 ? '1' : `1/${st.denom}`;
+
+      parts.push(
+        `<text x="58" y="${ry + 4}" text-anchor="end" fill="${isFinal && isContradiction ? emerald : st.j === 0 ? p.fg : blue}" font-size="12.5" font-weight="700" pointer-events="none">I${subDigit(st.j)}</text>`,
+        `<text x="720" y="${ry + 4}" text-anchor="start" fill="${isFinal && isContradiction ? emerald : p.muted}" font-size="11.5" font-weight="${isFinal ? '700' : '500'}" pointer-events="none">${lenLbl}</text>`,
+      );
+
+      if (st.discarded) {
+        const dx1 = toBX(st.discarded.a);
+        const dx2 = toBX(st.discarded.b);
+        const cutX = st.side === 'L' ? sx2 : sx1;
+        parts.push(
+          `<line x1="${dx1.toFixed(1)}" y1="${ry}" x2="${dx2.toFixed(1)}" y2="${ry}" stroke="${p.muted}" stroke-width="2.4" stroke-dasharray="4 3" opacity="0.45" pointer-events="none"/>`,
+          `<line x1="${cutX.toFixed(1)}" y1="${ry - 7}" x2="${cutX.toFixed(1)}" y2="${ry + 7}" stroke="${p.muted}" stroke-width="1.6" opacity="0.7" pointer-events="none"/>`,
+        );
+      }
+
+      parts.push(
+        `<line x1="${sx1.toFixed(1)}" y1="${ry}" x2="${sx2.toFixed(1)}" y2="${ry}" stroke="${barCol}" stroke-width="${st.j === 0 ? '4.8' : '5.5'}" stroke-linecap="round" pointer-events="none"/>`,
+        `<circle cx="${sx1.toFixed(1)}" cy="${ry}" r="4" fill="${barCol}" stroke="${p.bg}" stroke-width="1.2" pointer-events="none"/>`,
+        `<circle cx="${sx2.toFixed(1)}" cy="${ry}" r="4" fill="${barCol}" stroke="${p.bg}" stroke-width="1.2" pointer-events="none"/>`,
+      );
+    }
+
+    // Bottom [0, 1] axis
+    parts.push(
+      `<line x1="${bx0}" y1="${axisY}" x2="${bx1}" y2="${axisY}" stroke="${trackColor}" stroke-width="2.6" pointer-events="none"/>`,
+    );
+    for (const [val, lbl] of [
+      [0, '0'],
+      [0.25, '1/4'],
+      [0.5, '1/2'],
+      [0.75, '3/4'],
+      [1, '1'],
+    ]) {
+      const tx = toBX(Number(val));
+      parts.push(
+        `<line x1="${tx.toFixed(1)}" y1="${axisY - 5}" x2="${tx.toFixed(1)}" y2="${axisY + 5}" stroke="${trackColor}" stroke-width="1.6" pointer-events="none"/>`,
+        `<text x="${tx.toFixed(1)}" y="${axisY + 19}" text-anchor="middle" fill="${p.muted}" font-size="11" pointer-events="none">${lbl}</text>`,
+      );
+    }
+
+    // Interactive p marker on axis
+    const pPillX = Math.max(bx0 + 36, Math.min(bx1 - 36, px));
+    parts.push(
+      `<circle cx="${px.toFixed(1)}" cy="${axisY}" r="7" fill="${violet}" stroke="${p.bg}" stroke-width="2" pointer-events="none"/>`,
+      `<rect x="${(pPillX - 34).toFixed(1)}" y="${axisY - 30}" width="68" height="19" rx="5" fill="${p.bg}" stroke="${violet}" stroke-opacity="0.7" stroke-width="1" pointer-events="none"/>`,
+      `<text x="${pPillX.toFixed(1)}" y="${axisY - 16}" text-anchor="middle" direction="ltr" unicode-bidi="isolate" fill="${violetText}" font-size="11" font-weight="700" pointer-events="none">p = ${pt.toFixed(2)}</text>`,
+    );
+
+    // Bottom status banner
+    const stCol = showCover === 0 ? blue : isContradiction ? emerald : violetText;
+    const stBg = showCover === 0 ? blue : isContradiction ? emerald : violet;
+    parts.push(
+      `<rect x="32" y="424" width="${W - 64}" height="34" rx="9" fill="${stBg}" fill-opacity="${isDark ? '0.16' : '0.10'}" stroke="${stBg}" stroke-opacity="0.5" stroke-width="1.2"/>`,
+    );
+    if (showCover === 0) {
+      parts.push(
+        isEn
+          ? `<text x="${W / 2}" y="446" text-anchor="middle" fill="${stCol}" font-size="12" font-weight="700">Turn on Gₐ₀ to apply the open-cover hypothesis around p ∈ ⋂ Iₖ</text>`
+          : `<text x="52" y="446" text-anchor="start" direction="ltr" fill="${stCol}" font-size="12" font-weight="700">p ∈ ⋂ Iₖ  →  Gₐ₀ ∋ p</text><text x="${W - 52}" y="446" text-anchor="start" direction="rtl" fill="${stCol}" font-size="12" font-weight="700">برای اعمال فرض پوشش باز، کلید همسایگی را روشن کنید</text>`,
+      );
+    } else if (isContradiction) {
+      parts.push(
+        isEn
+          ? `<text x="${W / 2}" y="446" text-anchor="middle" fill="${stCol}" font-size="12" font-weight="700">I${subDigit(k)} ⊆ (p−r, p+r) ⊆ Gₐ₀ — a single set covers I${subDigit(k)} (contradiction ✓)</text>`
+          : `<text x="52" y="446" text-anchor="start" direction="ltr" fill="${stCol}" font-size="12.2" font-weight="700">I${subDigit(k)} ⊆ (p−r, p+r) ⊆ Gₐ₀</text><text x="${W - 52}" y="446" text-anchor="start" direction="rtl" fill="${stCol}" font-size="12" font-weight="700">یک تک‌مجموعه کل این بازه را پوشاند — تناقض ✓</text>`,
+      );
+    } else {
+      parts.push(
+        isEn
+          ? `<text x="${W / 2}" y="446" text-anchor="middle" fill="${stCol}" font-size="12" font-weight="700">2⁻${k > 0 ? '¹²³⁴⁵⁶'[k - 1] : '⁰'} = ${lenK.toFixed(4)} — keep bisecting (guaranteed for k ≥ ${kGuar})</text>`
+          : `<text x="52" y="446" text-anchor="start" direction="ltr" fill="${stCol}" font-size="12" font-weight="700">|I${subDigit(k)}| = ${lenK.toFixed(4)}   (k ≥ ${kGuar})</text><text x="${W - 52}" y="446" text-anchor="start" direction="rtl" fill="${stCol}" font-size="12" font-weight="700">هنوز بیرون از همسایگی باز است — دوتکه‌سازی را ادامه دهید</text>`,
+      );
+    }
+
+    // Subtle click hint
+    parts.push(
+      isEn
+        ? `<text x="${W / 2}" y="473" text-anchor="middle" fill="${p.muted}" font-size="11">Click anywhere on [0, 1] to relocate p · Dashed halves had finite subcovers</text>`
+        : `<text x="${W / 2}" y="473" text-anchor="middle" direction="rtl" fill="${p.muted}" font-size="11">برای جابه‌جایی نقطهٔ حدی روی بازه کلیک کنید · نیمه‌های خط‌چین کنار گذاشته شده‌اند</text>`,
+    );
+  }
+
+  parts.push(`</svg>`);
+  return parts.join('');
+}
+
+/**
  * Dispatcher calling the matching Microlab SVG renderer.
  * @param {string} widget
  * @param {Record<string, number>} vars
@@ -593,6 +1028,9 @@ export function renderMicrolabSvgString(widget, vars, opts = {}) {
   }
   if (widget === 'cantor-zigzag') {
     return renderCantorZigzagSvg(vars, { ...opts, selectedKey: extra.selectedKey });
+  }
+  if (widget === 'compactness') {
+    return renderCompactnessSvg(vars, opts);
   }
   return renderVennSvg(vars, opts);
 }

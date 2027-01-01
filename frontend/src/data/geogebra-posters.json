@@ -87,7 +87,8 @@
   "hash:6f408644cee23e68": "/lab-posters/open-cover-lab.png",
   "panels:open-cover-lab": [
     "/lab-posters/open-cover-lab--p1.png",
-    "/lab-posters/open-cover-lab--p2.png"
+    "/lab-posters/open-cover-lab--p2.png",
+    "/lab-posters/open-cover-lab--p3.png"
   ],
   "hash:3ebe7b8ac96016d6": "/lab-posters/venn-lab.png",
   "hash:85ac870342e3c357": "/lab-posters/quantifier-lab.png",
@@ -95,5 +96,7 @@
   "hash:c98a875e936a969a": "/lab-posters/complex-loci-lab.png",
   "hash:a5c720d9475e720d": "/lab-posters/supremum-nth-root-lab.png",
   "hash:d1d2a4f2d766cabe": "/lab-posters/cantor-lab.png",
-  "hash:d2242f038ff7ef97": "/lab-posters/lp-unit-balls-lab.png"
+  "hash:d2242f038ff7ef97": "/lab-posters/lp-unit-balls-lab.png",
+  "hash:c8eba0d7ba93256b": "/lab-posters/open-cover-lab.png",
+  "hash:7a3f3e8aba504fde": "/lab-posters/open-cover-lab.png"
 }

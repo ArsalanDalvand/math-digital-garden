@@ -243,6 +243,111 @@ export function buildCantorZigzag(gridSize = 6) {
 
 const _zigzagCache = buildCantorZigzag(6);
 
+export const COMPACTNESS_ZERO_RADIUS = 0.12;
+
+/**
+ * Compute exact finite-subcover state for U = {(1/n, 1) : n >= 2} on (0, 1),
+ * taking the first `m` sets G_2, ..., G_{m+1} (so N = m + 1 is the largest index).
+ * Optionally adds G_0 = (-r0, r0) covering 0 to demonstrate compactness recovery on [0, 1).
+ *
+ * @param {number} mRaw
+ * @param {number | boolean} [coverZeroRaw]
+ * @param {number} [r0]
+ */
+export function computeOpenCoverState(mRaw, coverZeroRaw = 0, r0 = COMPACTNESS_ZERO_RADIUS) {
+  const m = Math.max(1, Math.min(25, Math.round(Number(mRaw ?? 3))));
+  const N = m + 1;
+  const leftEdge = 1 / N;
+  const coverZero = coverZeroRaw ? 1 : 0;
+  const covered = coverZero === 1 && leftEdge < r0 - 1e-12 ? 1 : 0;
+  const gapLeft = coverZero === 1 ? r0 : 0;
+  const gapRight = covered ? r0 : leftEdge;
+  const witness =
+    coverZero === 0 ? 1 / (2 * N) : covered ? 0 : (r0 + leftEdge) / 2;
+  const overlapLeft = covered ? leftEdge : 0;
+  const overlapRight = covered ? r0 : 0;
+  const viewMax =
+    coverZero === 1 ? Math.max(0.16, 1.5 / N) : Math.min(1, 2.2 / N);
+
+  /** @type {Array<number | null>} */
+  let staircaseIndices = [];
+  if (m <= 6) {
+    for (let n = 2; n <= N; n += 1) staircaseIndices.push(n);
+  } else {
+    staircaseIndices = [2, null, N - 3, N - 2, N - 1, N];
+  }
+
+  return {
+    m,
+    N,
+    r0,
+    leftEdge,
+    coverZero,
+    covered,
+    gapLeft,
+    gapRight,
+    witness,
+    overlapLeft,
+    overlapRight,
+    viewMax,
+    staircaseIndices,
+  };
+}
+
+/**
+ * Compute dynamic nested bisection intervals I_0 ⊃ I_1 ⊃ ... ⊃ I_k on [0, 1]
+ * converging toward an arbitrary assumed intersection point p ∈ [0.06, 0.94],
+ * and check exact containment inside the open neighborhood (p - r, p + r).
+ *
+ * @param {number} kRaw
+ * @param {number} pRaw
+ * @param {number} rRaw
+ */
+export function computeBisectionProof(kRaw, pRaw, rRaw) {
+  const k = Math.max(0, Math.min(6, Math.round(Number(kRaw ?? 3))));
+  const pNum = pRaw !== undefined && pRaw !== null ? Number(pRaw) : Number.NaN;
+  const rNum = rRaw !== undefined && rRaw !== null ? Number(rRaw) : Number.NaN;
+  const p = Math.max(0.06, Math.min(0.94, Number.isFinite(pNum) ? pNum : 0.33));
+  const r = Math.max(0.02, Math.min(0.18, Number.isFinite(rNum) ? rNum : 0.08));
+
+  let a = 0;
+  let b = 1;
+  /** @type {Array<{ j: number, a: number, b: number, len: number, denom: number, discarded: { a: number, b: number } | null, side: 'L' | 'R' | null }>} */
+  const steps = [{ j: 0, a: 0, b: 1, len: 1, denom: 1, discarded: null, side: null }];
+
+  for (let j = 1; j <= k; j += 1) {
+    const mid = (a + b) / 2;
+    if (p <= mid) {
+      const discarded = { a: mid, b };
+      b = mid;
+      steps.push({ j, a, b, len: 2 ** -j, denom: 2 ** j, discarded, side: 'L' });
+    } else {
+      const discarded = { a, b: mid };
+      a = mid;
+      steps.push({ j, a, b, len: 2 ** -j, denom: 2 ** j, discarded, side: 'R' });
+    }
+  }
+
+  const cur = steps[steps.length - 1];
+  const trapped = cur.a > p - r + 1e-12 && cur.b < p + r - 1e-12;
+  const diamLessR = cur.len < r - 1e-12;
+  const kGuar = Math.max(0, Math.floor(Math.log2(1 / r)) + 1);
+
+  return {
+    k,
+    p,
+    r,
+    steps,
+    ak: cur.a,
+    bk: cur.b,
+    lenK: cur.len,
+    denomK: cur.denom,
+    trapped,
+    diamLessR,
+    kGuar,
+  };
+}
+
 /**
  * Compute derived readout variables exposed by Microlab widgets to Control Deck & compiler.
  * @param {string} widget
@@ -283,6 +388,31 @@ export function deriveMicrolabState(widget, vars, extra = {}) {
       curQ: pt.q,
       curRed: pt.reduced ? 1 : 0,
       uniqCnt: pt.uniqCount,
+    };
+  }
+  if (widget === 'compactness') {
+    const mode = Math.round(vars.mode ?? 1) === 2 ? 2 : 1;
+    const cover = computeOpenCoverState(vars.m ?? 3, vars.coverZero ?? 0);
+    const showCover = vars.showCover === undefined ? 1 : vars.showCover ? 1 : 0;
+    const bisect = computeBisectionProof(vars.k ?? 3, vars.p ?? 0.33, vars.r ?? 0.08);
+    return {
+      ...vars,
+      mode,
+      m: cover.m,
+      N: cover.N,
+      coverZero: cover.coverZero,
+      covered: cover.covered,
+      witness: cover.witness,
+      k: bisect.k,
+      p: bisect.p,
+      r: bisect.r,
+      showCover,
+      ak: bisect.ak,
+      bk: bisect.bk,
+      lenK: bisect.lenK,
+      trapped: showCover && bisect.trapped ? 1 : 0,
+      diamLessR: bisect.diamLessR ? 1 : 0,
+      kGuar: bisect.kGuar,
     };
   }
   return { ...vars };

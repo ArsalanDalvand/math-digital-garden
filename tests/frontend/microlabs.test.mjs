@@ -4,6 +4,8 @@ import {
   buildCantorStages,
   buildCantorZigzag,
   cantorStageStats,
+  computeBisectionProof,
+  computeOpenCoverState,
   deriveMicrolabState,
   evalVennMembership,
   solveTromino,
@@ -131,4 +133,71 @@ test('deriveMicrolabState computes Venn probe membership variables across modes 
     inB: 0,
     inRes: 0,
   });
+});
+
+test('compactness math core, derived state, parser, and bilingual SVGs stay exact', () => {
+  // Mode 1: exact count m <-> N = m + 1 and coverZero overlap threshold (1/(m+1) < 0.12 <=> m >= 8)
+  const c3 = computeOpenCoverState(3, 0);
+  assert.equal(c3.m, 3);
+  assert.equal(c3.N, 4);
+  assert.equal(c3.covered, 0);
+  assert.ok(Math.abs(c3.witness - 1 / 8) < 1e-12);
+  assert.ok(c3.witness > 0 && c3.witness < 1 / c3.N);
+  assert.deepEqual(c3.staircaseIndices, [2, 3, 4]);
+
+  const c7 = computeOpenCoverState(7, 1);
+  assert.equal(c7.N, 8);
+  assert.equal(c7.covered, 0);
+
+  const c8 = computeOpenCoverState(8, 1);
+  assert.equal(c8.N, 9);
+  assert.equal(c8.covered, 1);
+  assert.ok(Math.abs(c8.overlapLeft - 1 / 9) < 1e-12);
+  assert.ok(Math.abs(c8.overlapRight - 0.12) < 1e-12);
+  assert.ok(c8.staircaseIndices.includes(null));
+
+  // Mode 2: dynamic nested bisection preserves p ∈ I_k and |I_k| = 2^{-k}
+  for (const pVal of [0.11, 0.33, 0.5, 0.77, 0.91]) {
+    for (let k = 0; k <= 6; k += 1) {
+      const b = computeBisectionProof(k, pVal, 0.08);
+      assert.ok(pVal >= b.ak - 1e-12 && pVal <= b.bk + 1e-12);
+      assert.ok(Math.abs(b.bk - b.ak - 2 ** -k) < 1e-12);
+      if (b.diamLessR) assert.equal(b.trapped, true);
+    }
+  }
+  assert.equal(computeBisectionProof(3, 0.33, 0.08).trapped, false);
+  assert.equal(computeBisectionProof(4, 0.33, 0.08).trapped, true);
+  assert.equal(computeBisectionProof(0, 0.33, 0.08).kGuar, 4);
+  assert.equal(computeBisectionProof(0, 0.33, 0.125).kGuar, 4);
+  assert.equal(computeBisectionProof(0, 0.33, 0.02).kGuar, 6);
+
+  // Derived state hides contradiction when showCover == 0
+  const dsHidden = deriveMicrolabState('compactness', { mode: 2, k: 4, p: 0.33, r: 0.08, showCover: 0 });
+  assert.equal(dsHidden.trapped, 0);
+  const dsShown = deriveMicrolabState('compactness', { mode: 2, k: 4, p: 0.33, r: 0.08, showCover: 1 });
+  assert.equal(dsShown.trapped, 1);
+
+  // Parser & SVG renderers
+  const cfg = parseMicrolab('id: "open-cover-lab"\nwidget: "compactness"\ncaption: "Demo"');
+  assert.equal(cfg.engine, 'microlab');
+  assert.equal(cfg.widget, 'compactness');
+
+  for (const lang of ['fa', 'en']) {
+    for (const theme of ['light', 'dark']) {
+      for (const vars of [
+        { mode: 1, m: 3, coverZero: 0 },
+        { mode: 1, m: 20, coverZero: 0 },
+        { mode: 1, m: 5, coverZero: 1 },
+        { mode: 1, m: 9, coverZero: 1 },
+        { mode: 2, k: 3, p: 0.33, r: 0.08, showCover: 0 },
+        { mode: 2, k: 4, p: 0.33, r: 0.08, showCover: 1 },
+      ]) {
+        const svg = renderMicrolabSvgString('compactness', vars, { lang, theme });
+        assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'));
+        if (lang === 'fa') {
+          assert.ok(!/\bgap\b/i.test(svg), `Found English word 'gap' in FA SVG for ${JSON.stringify(vars)}`);
+        }
+      }
+    }
+  }
 });

@@ -2,7 +2,7 @@ import { parse as parseYaml } from 'yaml';
 import { validateExpression } from './geogebra/expression-eval.mjs';
 
 const VALID_ENGINES = new Set(['geogebra', 'websimple', 'mathplot', 'microlab', 'auto']);
-const VALID_MICROLAB_WIDGETS = new Set(['venn', 'cantor', 'tromino', 'cantor-zigzag']);
+const VALID_MICROLAB_WIDGETS = new Set(['venn', 'cantor', 'tromino', 'cantor-zigzag', 'compactness']);
 const VALID_CONTROL_TYPES = new Set(['slider', 'segmented', 'toggle', 'number']);
 const VALID_THEME_MODES = new Set(['auto', 'light', 'dark']);
 const VALID_SWATCH_STYLES = new Set(['dot', 'line', 'dashed', 'square']);
